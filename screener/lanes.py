@@ -22,15 +22,30 @@ def sol_usd() -> float:
     """SOL price from DexScreener's deepest SOL/USDC pair, refreshed every 10 minutes."""
     if _sol_price["usd"] and time.time() - _sol_price["at"] < 600:
         return _sol_price["usd"]
+    prices = {}
     try:
         pairs = [p for p in dexscreener.get_pairs(WSOL)
                  if p.get("baseToken", {}).get("address") == WSOL and p.get("quoteToken", {}).get("symbol") in ("USDC", "USDT")]
         best = max(pairs, key=lambda p: (p.get("liquidity") or {}).get("usd") or 0)
-        _sol_price.update(usd=float(best["priceUsd"]), at=time.time())
+        prices["dexscreener"] = float(best["priceUsd"])
     except (HttpError, ValueError, KeyError):
-        if not _sol_price["usd"]:
-            _sol_price["usd"] = 150.0  # fallback so gating still works; logged by the caller
+        pass
+    try:
+        data = get_json(f"{GT}/simple/networks/solana/token_price/{WSOL}")
+        prices["geckoterminal"] = float(data["data"]["attributes"]["token_prices"][WSOL])
+    except (HttpError, ValueError, KeyError, TypeError):
+        pass
+    if prices:
+        vals = sorted(prices.values())
+        _sol_price.update(usd=vals[len(vals) // 2] if len(vals) > 1 else vals[0], at=time.time(), sources=prices,
+                          disagree=len(vals) > 1 and vals[-1] / vals[0] > 1.05)
+    elif not _sol_price["usd"]:
+        _sol_price.update(usd=150.0, sources={"fallback": 150.0})  # so gating still works; reported at startup
     return _sol_price["usd"]
+
+
+def sol_price_sources() -> dict:
+    return {"sources": _sol_price.get("sources", {}), "disagree": _sol_price.get("disagree", False)}
 
 
 def _pair_metrics(pair: dict | None) -> dict:

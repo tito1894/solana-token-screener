@@ -135,3 +135,15 @@ def test_revival_view_added_for_lane_b(tmp_path):
     res = stages.screen_staged(MINT, "revival", {}, conn=conn, collector=col(fresh=False), deep_mode="off",
                                revival_fn=lambda c: {"surge_buyers_1h": 42})
     assert res["snapshot"]["views"]["revival"]["surge_buyers_1h"] == 42
+
+
+def test_outage_does_not_wipe_followed_tokens():
+    t = Tracker()
+    t0 = 1_000_000.0
+    t.handle(create("a"), t0)
+    for i in range(50):
+        t.handle(trade("a", trader=f"w{i}"), t0 + 60 + i)
+    # PC sleeps for 2 hours; feed resumes.
+    t.blind_until = t0 + 2 * 3600
+    t.prune(t0 + 2 * 3600 + 60)
+    assert "a" in t.tokens

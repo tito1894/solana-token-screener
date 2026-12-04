@@ -53,6 +53,7 @@ class Tracker:
         self.to_subscribe: list[str] = []
         self.to_unsubscribe: list[str] = []
         self.dirty: set[str] = set()  # tokens whose DB row needs updating
+        self.blind_until = 0.0        # end of the last feed outage / machine sleep
 
     def handle(self, msg: dict, now: float | None = None) -> None:
         now = now or time.time()
@@ -99,7 +100,10 @@ class Tracker:
         now = now or time.time()
         for mint, st in list(self.tokens.items()):
             age_min = (now - st.created_at) / 60
-            idle_min = (now - (st.last_trade_at or st.created_at)) / 60
+            # Don't blame a token for silence while we weren't listening (disconnect or PC asleep).
+            idle_min = (now - max(st.last_trade_at or st.created_at, self.blind_until)) / 60
+            if st.created_at < self.blind_until and st.total_trades < TRIAL_MIN_TRADES and now - self.blind_until < TRIAL_MINUTES * 60:
+                continue  # its trial overlapped the outage: give it a fresh window
             no_traction = age_min >= TRIAL_MINUTES and st.total_trades < TRIAL_MIN_TRADES
             if st.migrated and age_min < 24 * 60:
                 continue  # migrated tokens are re-checked on DexScreener, not dropped for stream silence

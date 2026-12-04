@@ -89,6 +89,8 @@ class Worker:
                 continue
             self.counts["new"]["gate_checked"] += 1
             ok, metrics, fails = lanes.check_lane_a(sm, mint)
+            if not ok:
+                self.log(f"  [new    ] gate fail {mint[:8]}… ({metrics.get('age_min')} min old): {'; '.join(fails)}")
             if ok:
                 self.counts["new"]["gated"] += 1
                 passed.append((mint, metrics, creator))
@@ -138,14 +140,22 @@ async def run(deep_mode: str = "auto", lanes_on: set[str] | None = None, log=pri
     lanes_on = lanes_on or {"new", "revival"}
     tracker, worker = Tracker(), Worker(deep_mode, lanes_on, log)
     sol = await worker.run(lanes.sol_usd)
+    src = lanes.sol_price_sources()
+    log("SOL price sources: " + ", ".join(f"{k} ${v:,.2f}" for k, v in src["sources"].items())
+        + ("  WARNING: sources disagree by more than 5%" if src["disagree"] else ""))
     log(f"SOL = ${sol:,.2f}. Lanes: {', '.join(sorted(lanes_on))}. Deep stage: {deep_mode}. "
         f"Credit cap {config.DAILY_CREDIT_CAP:,}/day, used so far today {credits.used_today():,}.")
 
     async def periodic():
         last_gate = last_rev = last_rep = 0.0
+        last_tick = time.time()
         while True:
             await asyncio.sleep(5)
             now = time.time()
+            if now - last_tick > 60:
+                log(f"No activity for {(now - last_tick) / 60:.0f} min (PC asleep?). Data gap logged; tokens get a fresh window.")
+                tracker.blind_until = now
+            last_tick = now
             if tracker.dirty:
                 rows = []
                 for mint in list(tracker.dirty):
@@ -186,6 +196,7 @@ async def run(deep_mode: str = "auto", lanes_on: set[str] | None = None, log=pri
                     if tracker.tokens:  # resubscribe after a reconnect
                         await ws.send(json.dumps({"method": "subscribeTokenTrade", "keys": list(tracker.tokens)}))
                     log("Connected to the PumpPortal live feed.")
+                    tracker.blind_until = max(tracker.blind_until, time.time())
                     backoff = 2
 
                     async def flush_subs():
