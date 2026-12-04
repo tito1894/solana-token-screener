@@ -5,3 +5,4 @@ solders>=0.21
 pandas>=2.0
 streamlit>=1.30
 pytest>=8.0
+websockets>=12.0

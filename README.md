@@ -39,6 +39,35 @@ The screener is built for retail traders, who see hundreds of new tokens a day a
 
 Pools, bonding curves and lockers are excluded from concentration figures by detecting program-derived (off-curve) owner addresses.
 
+## v2: live discovery, two lanes, credit control
+
+`python cli.py watch` runs continuously:
+
+```
+PumpPortal live feed (every pump.fun launch and trade, free)
+   │  follow each launch for 15 min; keep only those with traction
+   ▼
+Stage 1 (free)   Lane A gate: new launches        Lane B gate: revivals / CTOs
+                 age 15 min-24 h, liq >= $10k,    age >= 7 days, last-hour volume >= 5x
+                 mcap $30k-3M, 1h vol >= $20k,    7-day hourly average, liq >= $10k,
+                 >= 150 trades, buy share 30-85%  >= 50 traders; from GeckoTerminal's busiest
+                 (liq = SOL in the bonding curve  pools + our own watchlist of tokens seen
+                  for un-migrated tokens)
+   ▼
+Stage 2 (~20-40 credits)   authorities first, early exit if clearly 'avoid'; then holders,
+                           fresh wallets, deployer, RugCheck. Lane B adds: did the dev leave,
+                           who is buying the surge (~110 credits)
+   ▼
+Stage 3 (~1,100 credits)   deep holder profiling, only for stage-2 survivors and only within
+                           the daily cap; wallet histories cached for 24 h
+```
+
+- **Credit meter and hard cap.** Every Helius call is metered before it's made and refused once the daily cap (`DAILY_CREDIT_CAP`, default 25,000) would be passed. `python cli.py credits` shows usage per day and the average cost per screened token, by lane.
+- **Coverage.** The watcher logs launches seen, followed, gate-checked, passed, screened and deep-profiled every 5 minutes (`python cli.py coverage`), so missed tokens are measured rather than guessed.
+- **Deployer history.** Every launch on the feed is stored with its creator, so each screening shows how many earlier launches by the same wallet we've seen and how many died. This only covers launches since the watcher started.
+- **Lanes are evaluated separately.** `python cli.py evaluate --horizon 6 --lane new` or `--lane revival`.
+- **Deep holder profiling** (`python cli.py deep <mint>`) labels each top-10 holder as insider (dev-linked), bundler, sniper, cluster, fresh wallet, bot-like, seasoned trader or regular holder. It uses funding source, entry timing, how the tokens were obtained, and the last 100-300 transactions, which also give an approximate PnL and win rate.
+
 ## Evaluation method
 
 - **No lookahead.** A token is labelled only with data collected *after* its screening. Screenings are timestamped, and outcomes come from a later lookup. Screening old tokens retroactively would leak the outcome into the features (holders and liquidity after a rug look nothing like they did before it), so the project doesn't do it.
@@ -80,6 +109,12 @@ python cli.py list                      # table of screenings with liquidity, mc
 python cli.py inspect <id or mint>      # full detail: market, contract, top holders, deployer, flags, links
 python cli.py export                    # everything to data/screenings.csv for Excel
 python cli.py scan --n 20               # screen the 20 newest pools with >= $5k liquidity
+python cli.py watch                     # live: Lane A + Lane B, staged, credit-capped (Ctrl+C to stop)
+python cli.py watch --lanes new --deep off   # cheapest: new launches only, no deep profiling
+python cli.py revivals                  # one Lane B pass now
+python cli.py deep <mint>               # deep holder profile for one token
+python cli.py credits                   # credit usage and the cap
+python cli.py coverage                  # launches seen vs gated vs screened
 python cli.py label --horizon 6         # label screenings that are at least 6h old
 python cli.py evaluate --horizon 6      # agent vs rules vs baselines
 streamlit run app.py                    # dashboard

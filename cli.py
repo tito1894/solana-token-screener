@@ -7,6 +7,10 @@
   python cli.py list                     table of stored screenings with key numbers
   python cli.py inspect <id|mint>        full detail: market, contract, holders, deployer, flags, links
   python cli.py export                   all screenings to data/screenings.csv (open in Excel)
+  python cli.py watch                    live feed: new launches (Lane A) + revivals (Lane B), staged, credit-capped
+  python cli.py revivals                 one Lane B pass now
+  python cli.py credits                  Helius credits per day and per lane
+  python cli.py coverage                 launches seen vs gated vs screened
   python cli.py deep <mint>              profile top-10 holders: insider links, snipers, clusters, PnL
   python cli.py label --horizon 6        record outcomes for screenings older than 6h
   python cli.py evaluate --horizon 6     compare agent vs rules on labelled screenings
@@ -55,6 +59,9 @@ def run_scan(conn, args, already: set) -> None:
         try:
             res = pipeline.screen(mint, use_agent=not args.no_agent)
         except Exception as e:  # keep the batch going; one bad token shouldn't stop it
+            if type(e).__name__ == "CreditCapReached":
+                print(f"Stopping: {e}")
+                break
             print(f"{i:>3}. {mint}  ERROR {e}")
             continue
         db.save_screening(conn, res)
@@ -129,6 +136,16 @@ def main(argv=None) -> int:
     lb.add_argument("--horizon", type=float, default=6)
     ev = sub.add_parser("evaluate")
     ev.add_argument("--horizon", type=float, default=6)
+    ev.add_argument("--lane", choices=["scan", "new", "revival"], help="evaluate one lane only (default: all)")
+    wt = sub.add_parser("watch", help="live feed -> free gates -> staged screening (Ctrl+C to stop)")
+    wt.add_argument("--lanes", default="new,revival", help="new, revival, or both (default)")
+    wt.add_argument("--deep", choices=["auto", "off", "always"], default="auto",
+                    help="auto: deep holder profiling only for tokens that aren't 'avoid' and only within the credit cap")
+    rv = sub.add_parser("revivals", help="one Lane B pass now: find surging old tokens and screen them")
+    rv.add_argument("--deep", choices=["auto", "off", "always"], default="off")
+    sub.add_parser("credits", help="Helius credits used per day and the cap")
+    cv = sub.add_parser("coverage", help="launches seen vs gated vs screened")
+    cv.add_argument("--hours", type=float, default=24)
     dp = sub.add_parser("deep", help="profile the top-10 holders: type, insider links, entry, PnL (needs Helius key)")
     dp.add_argument("mint")
     dp.add_argument("--pages", type=int, default=3, help="pages of 100 transactions read per wallet")
@@ -172,13 +189,61 @@ def main(argv=None) -> int:
                 print(f"Next round in {args.every:g} minutes (Ctrl+C to stop).")
                 time.sleep(args.every * 60)
 
+    elif args.cmd == "watch":
+        import asyncio
+        from screener import watch
+        if not config.HELIUS_API_KEY:
+            print("watch needs HELIUS_API_KEY in .env (free at helius.dev).")
+            return 1
+        print("Watching. Ctrl+C to stop; everything is saved as it goes.")
+        try:
+            asyncio.run(watch.run(deep_mode=args.deep, lanes_on=set(args.lanes.split(","))))
+        except KeyboardInterrupt:
+            print("\nStopped.")
+
+    elif args.cmd == "revivals":
+        from screener import watch
+        w = watch.Worker(deep_mode=args.deep, lanes_on={"revival"})
+        print("Looking for revivals (tokens >= 7 days old with a volume surge)...")
+        w.scan_revivals()
+        c = w.counts["revival"]
+        print(f"Candidates {c['candidates']}, gate-checked {c['gate_checked']}, passed {c['gated']}, screened {c['screened']}.")
+
+    elif args.cmd == "credits":
+        from screener import credits
+        print(f"Daily cap: {config.DAILY_CREDIT_CAP:,} credits (set DAILY_CREDIT_CAP in .env to change)")
+        print(f"Costs used: RPC call = {config.HELIUS_CREDITS['rpc']}, enhanced transactions page = "
+              f"{config.HELIUS_CREDITS['enhanced_tx']}. Check these against your Helius dashboard.")
+        for day, cr, calls in credits.history():
+            print(f"  {day}  {cr:>8,} credits  {calls:>6,} calls")
+        rows = conn.execute("SELECT lane, COUNT(*), AVG(credits_used), SUM(credits_used) FROM screenings "
+                            "WHERE credits_used IS NOT NULL GROUP BY lane").fetchall()
+        for lane, n, avg, tot in rows:
+            print(f"  lane {lane:<8} {n} screenings, avg {avg:,.0f} credits/token, total {tot:,}")
+
+    elif args.cmd == "coverage":
+        since = time.time() - args.hours * 3600
+        for lane in ("new", "revival"):
+            r = conn.execute("SELECT * FROM coverage WHERE lane = ? AND at >= ? ORDER BY at DESC LIMIT 1", (lane, since)).fetchone()
+            if r:
+                print(f"{lane:<8} seen {r['seen'] or 0:,}  gated {r['gated']}  screened {r['screened']}  deep {r['deep']}  "
+                      f"(latest report {time.strftime('%H:%M', time.localtime(r['at']))}, counts since watcher start)")
+        n = conn.execute("SELECT COUNT(*), SUM(gate_passed_at IS NOT NULL), SUM(migrated) FROM launches WHERE created_at >= ?",
+                         (since,)).fetchone()
+        print(f"Launches stored (last {args.hours:g}h): {n[0] or 0:,}, passed Lane A gate: {n[1] or 0}, migrated: {n[2] or 0}")
+
     elif args.cmd == "deep":
         from screener import deep
         if not config.HELIUS_API_KEY:
             print("Deep analysis needs HELIUS_API_KEY in .env (free at helius.dev).")
             return 1
         print(f"Analysing top holders of {args.mint} ({args.pages * 100} txs per wallet, takes about a minute)...")
-        rep = deep.analyze(args.mint, max_pages=args.pages)
+        from screener import credits, stages
+        with credits.Meter() as meter:
+            rep = deep.analyze(args.mint, max_pages=args.pages, hist=stages.CachedHistory(conn))
+        print(f"Helius credits used: {meter.credits:,} (today: {credits.used_today():,}/{config.DAILY_CREDIT_CAP:,})")
+        conn.execute("INSERT INTO deep_reports VALUES (?,?,?,?)", (args.mint, time.time(), meter.credits, json.dumps(rep, default=str)))
+        conn.commit()
         out_dir = config.ROOT / "data" / "deep"
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / f"{args.mint}.json").write_text(json.dumps(rep, indent=2, default=str))
@@ -231,7 +296,9 @@ def main(argv=None) -> int:
             print(f"  {row['symbol'] or row['mint'][:8]:<12} {'RUGGED' if out['rugged'] else 'alive':<7} return {ret}")
 
     elif args.cmd == "evaluate":
-        rows = db.labelled(conn, args.horizon)
+        rows = db.labelled(conn, args.horizon, args.lane)
+        if args.lane:
+            print(f"Lane: {args.lane}")
         if not rows:
             print("No labelled screenings yet. Run `scan`, wait, then `label`.")
             return 1

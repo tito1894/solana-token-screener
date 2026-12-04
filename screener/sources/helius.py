@@ -1,7 +1,7 @@
 """Helius Enhanced Transactions API: parsed transaction history for a wallet.
 Docs: https://www.helius.dev/docs/api-reference/enhanced-transactions
 Each call returns up to 100 parsed transactions, newest first."""
-from .. import config
+from .. import config, credits
 from ..http import HttpError, get_json
 
 BASES = ["https://api-mainnet.helius-rpc.com/v0", "https://api.helius.xyz/v0"]
@@ -11,6 +11,7 @@ _working_base: list[str] = []
 def address_transactions(address: str, before: str | None = None, limit: int = 100) -> list[dict]:
     if not config.HELIUS_API_KEY:
         raise HttpError("HELIUS_API_KEY is required for deep holder analysis")
+    credits.charge("enhanced_tx")
     params = {"api-key": config.HELIUS_API_KEY, "limit": limit}
     if before:
         params["before"] = before

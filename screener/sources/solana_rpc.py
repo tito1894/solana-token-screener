@@ -1,5 +1,5 @@
 """Solana JSON-RPC calls (Helius endpoint when HELIUS_API_KEY is set)."""
-from .. import config
+from .. import config, credits
 from ..http import post_json, HttpError
 
 TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
@@ -7,6 +7,8 @@ TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb"
 
 
 def rpc(method: str, params: list):
+    if "helius" in config.RPC_URL:
+        credits.charge("rpc")
     body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
     data = post_json(config.RPC_URL, body)
     if "error" in data:

@@ -95,9 +95,9 @@ def label_outcome(row) -> dict | None:
         return {"price": None, "liq": 0.0, "ret": -100.0, "rugged": True}
     p = max(base, key=lambda x: (x.get("liquidity") or {}).get("usd") or 0)
     price = float(p["priceUsd"]) if p.get("priceUsd") else None
-    liq = (p.get("liquidity") or {}).get("usd") or 0.0
+    liq = (p.get("liquidity") or {}).get("usd")  # None for bonding-curve tokens
     ret = None
     if price is not None and row["price_usd"]:
         ret = 100 * (price / row["price_usd"] - 1)
-    rugged = (ret is not None and ret <= -100 * config.RUG_PRICE_DROP) or liq < config.RUG_MIN_LIQUIDITY_USD
+    rugged = (ret is not None and ret <= -100 * config.RUG_PRICE_DROP) or (liq is not None and liq < config.RUG_MIN_LIQUIDITY_USD)
     return {"price": price, "liq": liq, "ret": ret, "rugged": bool(rugged)}
