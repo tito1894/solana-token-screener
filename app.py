@@ -4,7 +4,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from screener import config, db, evaluate, pipeline
+from screener import config, db, evaluate, pipeline, report
 
 st.set_page_config(page_title="Solana Token Screener", layout="wide")
 st.title("Solana Token Screener")
@@ -61,12 +61,25 @@ with tab_screen:
             st.json(res["snapshot"]["views"])
 
 with tab_history:
-    df = pd.read_sql_query(
-        "SELECT id, datetime(screened_at, 'unixepoch') AS screened_utc, symbol, mint, liquidity_usd, "
-        "rules_verdict, rules_score, agent_verdict, agent_score, final_verdict, agent_confidence, cost_usd "
-        "FROM screenings ORDER BY screened_at DESC", conn)
-    st.write(f"{len(df)} screenings")
-    st.dataframe(df, use_container_width=True, hide_index=True)
+    rows = conn.execute("SELECT * FROM screenings ORDER BY screened_at DESC").fetchall()
+    st.write(f"{len(rows)} screenings")
+    if rows:
+        verdict_filter = st.multiselect("Final verdict", ["avoid", "caution", "no_major_red_flags"],
+                                        default=["avoid", "caution", "no_major_red_flags"])
+        shown = [r for r in rows if r["final_verdict"] in verdict_filter]
+        df = pd.DataFrame([report.summary_row(r) for r in shown])
+        if not df.empty:
+            df["dexscreener"] = "https://dexscreener.com/solana/" + df["mint"]
+            st.dataframe(df, use_container_width=True, hide_index=True,
+                         column_config={"dexscreener": st.column_config.LinkColumn("chart", display_text="open")})
+        st.markdown("**Token detail**")
+        options = {f"#{r['id']}  {r['symbol'] or '?'}  ({r['final_verdict']})": r for r in shown}
+        if options:
+            pick = st.selectbox("Pick a screening", list(options))
+            row = options[pick]
+            for name, url in report.links(row["mint"]).items():
+                st.markdown(f"[{name}]({url})", unsafe_allow_html=False)
+            st.code(report.format_detail(row), language=None)
 
 with tab_eval:
     horizon = st.selectbox("Outcome horizon (hours)", [6.0, 24.0, 72.0])

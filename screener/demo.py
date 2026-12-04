@@ -14,7 +14,7 @@ from solders.keypair import Keypair
 
 from .sources import dexscreener, rugcheck
 
-NOW = 1_764_840_000.0  # fixed clock so runs are reproducible
+NOW = 1_796_376_000.0  # fixed clock so runs are reproducible
 
 # Archetypes of new-token launches, with the chance each one "rugs" within the horizon.
 ARCHETYPES = {
@@ -203,8 +203,8 @@ class OfflineAgentClient:
         fp = f.get("fresh_pct_of_supply", 0)
         if fp > 12:
             score += 35; reasons.append(f"Fresh wallets hold {fp:.1f}% of supply.")
-        liq, mcap = m.get("liquidity_usd") or 0, m.get("market_cap_usd") or 1
-        if mcap and liq / mcap < 0.03:
+        liq, mcap = m.get("liquidity_usd"), m.get("market_cap_usd")
+        if liq and mcap and liq / mcap < 0.03:
             score += 20; reasons.append(f"Liquidity is only {100 * liq / mcap:.1f}% of market cap.")
         if (m.get("sells_24h") or 0) > 1.8 * (m.get("buys_24h") or 1):
             score += 10; reasons.append("Sells far outnumber buys over 24h.")

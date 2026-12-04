@@ -123,3 +123,15 @@ def test_two_medium_flags_are_at_least_caution():
     res = rules.evaluate(views)
     assert {f["code"] for f in res["flags"]} == {"SERIAL_DEPLOYER_PATTERN", "LP_NOT_LOCKED"}
     assert res["verdict"] == "caution"
+
+
+def test_inspect_list_export(tmp_path, monkeypatch, capsys):
+    import cli
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    cli.main(["demo", "--n", "5"])
+    monkeypatch.setattr(config, "DB_PATH", tmp_path / "data" / "demo.db")
+    assert cli.main(["list"]) == 0
+    assert cli.main(["inspect", "1"]) == 0
+    assert cli.main(["export", "--out", str(tmp_path / "x.csv")]) == 0
+    out = capsys.readouterr().out
+    assert "HOLDERS" in out and "RULE FLAGS" in out and (tmp_path / "x.csv").exists()
