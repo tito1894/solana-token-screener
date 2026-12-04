@@ -7,6 +7,7 @@
   python cli.py list                     table of stored screenings with key numbers
   python cli.py inspect <id|mint>        full detail: market, contract, holders, deployer, flags, links
   python cli.py export                   all screenings to data/screenings.csv (open in Excel)
+  python cli.py deep <mint>              profile top-10 holders: insider links, snipers, clusters, PnL
   python cli.py label --horizon 6        record outcomes for screenings older than 6h
   python cli.py evaluate --horizon 6     compare agent vs rules on labelled screenings
 """
@@ -128,6 +129,9 @@ def main(argv=None) -> int:
     lb.add_argument("--horizon", type=float, default=6)
     ev = sub.add_parser("evaluate")
     ev.add_argument("--horizon", type=float, default=6)
+    dp = sub.add_parser("deep", help="profile the top-10 holders: type, insider links, entry, PnL (needs Helius key)")
+    dp.add_argument("mint")
+    dp.add_argument("--pages", type=int, default=3, help="pages of 100 transactions read per wallet")
     ins = sub.add_parser("inspect", help="full detail for a stored screening")
     ins.add_argument("target", help="mint address, or screening id from `list`")
     ls = sub.add_parser("list", help="table of stored screenings with key numbers")
@@ -167,6 +171,19 @@ def main(argv=None) -> int:
             if rnd < args.repeat:
                 print(f"Next round in {args.every:g} minutes (Ctrl+C to stop).")
                 time.sleep(args.every * 60)
+
+    elif args.cmd == "deep":
+        from screener import deep
+        if not config.HELIUS_API_KEY:
+            print("Deep analysis needs HELIUS_API_KEY in .env (free at helius.dev).")
+            return 1
+        print(f"Analysing top holders of {args.mint} ({args.pages * 100} txs per wallet, takes about a minute)...")
+        rep = deep.analyze(args.mint, max_pages=args.pages)
+        out_dir = config.ROOT / "data" / "deep"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f"{args.mint}.json").write_text(json.dumps(rep, indent=2, default=str))
+        print(deep.format_deep(rep))
+        print(f"Saved raw results to data/deep/{args.mint}.json")
 
     elif args.cmd == "inspect":
         t = args.target
