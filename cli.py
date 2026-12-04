@@ -83,7 +83,7 @@ def main(argv=None) -> int:
     s.add_argument("--json", action="store_true")
     sc = sub.add_parser("scan")
     sc.add_argument("--n", type=int, default=20)
-    sc.add_argument("--min-liquidity", type=float, default=5_000)
+    sc.add_argument("--min-liquidity", type=float, default=3_000)
     sc.add_argument("--no-agent", action="store_true")
     lb = sub.add_parser("label")
     lb.add_argument("--horizon", type=float, default=6)
@@ -98,7 +98,8 @@ def main(argv=None) -> int:
         return run_demo(args.n, args.seed)
 
     if not config.HELIUS_API_KEY:
-        print("Note: HELIUS_API_KEY not set, using the public Solana RPC (slow, rate-limited).", file=sys.stderr)
+        print("Note: HELIUS_API_KEY not set, using the public Solana RPC. It rate-limits the holder checks,\n"
+              "      so expect INSUFFICIENT_DATA flags. A free key from helius.dev fixes this.", file=sys.stderr)
     conn = db.connect()
 
     if args.cmd == "screen":
