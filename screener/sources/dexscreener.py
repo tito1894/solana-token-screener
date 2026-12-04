@@ -45,3 +45,10 @@ def summarize_pair(p: dict | None, all_pairs: list[dict] | None = None) -> dict:
         "pair_addresses": [x.get("pairAddress") for x in (all_pairs or [])],
         "has_socials": bool((p.get("info") or {}).get("socials") or (p.get("info") or {}).get("websites")),
     }
+
+
+def latest_token_profiles() -> list[str]:
+    """Tokens that recently got a DexScreener profile (usually fresh launches)."""
+    data = get_json(f"{BASE}/token-profiles/latest/v1")
+    items = data if isinstance(data, list) else data.get("data", [])
+    return [t.get("tokenAddress") for t in items if t.get("chainId") == "solana" and t.get("tokenAddress")]

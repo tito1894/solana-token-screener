@@ -33,21 +33,52 @@ def screen(mint: str, use_agent: bool = True, client=None, collector: TokenColle
     }
 
 
-def discover_new_tokens(limit: int, min_liquidity: float = 5_000) -> list[str]:
-    """Recently created Solana pools with some liquidity, de-duplicated by mint."""
+def discover_new_tokens(limit: int, min_liquidity: float = 5_000, verbose: bool = True) -> list[str]:
+    """Recently created Solana pools with some liquidity, de-duplicated by mint.
+    Source 1: GeckoTerminal new pools (up to 10 pages of 20). Source 2: DexScreener's
+    latest token profiles, checked for liquidity, if source 1 runs short."""
     seen, out = set(), []
-    for pool in geckoterminal.new_pools(pages=max(1, limit // 15 + 1)):
-        mint = pool["mint"]
-        if not mint or mint in seen or pool["liquidity_usd"] < min_liquidity:
-            continue
-        # Skip pools where the "base" is SOL or a stablecoin.
-        if mint in ("So11111111111111111111111111111111111111112", "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-                    "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"):
-            continue
-        seen.add(mint)
-        out.append(mint)
+    stats = {"pools_seen": 0, "low_liquidity": 0, "duplicates": 0}
+    for page in range(1, 11):
+        try:
+            pools = geckoterminal.new_pools_page(page)
+        except HttpError as e:
+            if verbose:
+                print(f"  GeckoTerminal page {page} failed: {e}")
+            break
+        if not pools:
+            break
+        for pool in pools:
+            stats["pools_seen"] += 1
+            if pool["mint"] in seen:
+                stats["duplicates"] += 1
+                continue
+            if pool["liquidity_usd"] < min_liquidity:
+                stats["low_liquidity"] += 1
+                continue
+            seen.add(pool["mint"])
+            out.append(pool["mint"])
+            if len(out) >= limit:
+                break
         if len(out) >= limit:
             break
+    if len(out) < limit:
+        try:
+            for mint in dexscreener.latest_token_profiles():
+                if len(out) >= limit or mint in seen:
+                    continue
+                seen.add(mint)
+                pair = dexscreener.main_pair(mint)
+                if pair and ((pair.get("liquidity") or {}).get("usd") or 0) >= min_liquidity:
+                    out.append(mint)
+                else:
+                    stats["low_liquidity"] += 1
+        except HttpError as e:
+            if verbose:
+                print(f"  DexScreener profiles failed: {e}")
+    if verbose:
+        print(f"  Discovery: {stats['pools_seen']} new pools seen, {stats['low_liquidity']} skipped for "
+              f"liquidity < ${min_liquidity:,.0f}, {stats['duplicates']} duplicates -> {len(out)} tokens")
     return out
 
 

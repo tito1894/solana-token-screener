@@ -97,3 +97,19 @@ def test_demo_runs_end_to_end(tmp_path, monkeypatch, capsys):
     assert cli.main(["demo", "--n", "12"]) == 0
     out = capsys.readouterr().out
     assert "DEMO MODE" in out and "naive_flag_all" in out
+
+
+def test_discovery_paginates_and_picks_non_sol_side(monkeypatch):
+    from screener import pipeline
+    from screener.sources import geckoterminal as gt
+    sol = "So11111111111111111111111111111111111111112"
+
+    def fake_page_json(url, params=None, **kw):
+        p = params["page"]
+        return {"data": [{"attributes": {"address": f"pool{p}{i}", "reserve_in_usd": "100" if i % 2 else "9000"},
+                          "relationships": {"base_token": {"data": {"id": f"solana_{sol}"}},
+                                            "quote_token": {"data": {"id": f"solana_tok{p}_{i}"}}}}
+                         for i in range(20)]}
+    monkeypatch.setattr(gt, "get_json", fake_page_json)
+    mints = pipeline.discover_new_tokens(25, 5_000, verbose=False)
+    assert len(mints) == 25 and all(m.startswith("tok") for m in mints)

@@ -110,6 +110,7 @@ def main(argv=None) -> int:
             print_result(res)
 
     elif args.cmd == "scan":
+        print("Finding new tokens...")
         mints = pipeline.discover_new_tokens(args.n, args.min_liquidity)
         print(f"Screening {len(mints)} new tokens...")
         total = 0.0
@@ -123,7 +124,12 @@ def main(argv=None) -> int:
             total += res["cost_usd"]
             sym = res["snapshot"]["views"].get("market", {}).get("symbol") or "?"
             agent_v = res["agent"]["verdict"]["verdict"] if res.get("agent") else "-"
-            print(f"{i:>3}. {sym:<12} rules={res['rules']['verdict']:<20} agent={agent_v:<20} final={res['final_verdict']}")
+            print(f"{i:>3}. {sym[:12]:<12} rules={res['rules']['verdict']:<19} score={res['rules']['risk_score']:<4}"
+                  f"agent={agent_v:<19} final={res['final_verdict']}")
+            codes = [f["code"] for f in res["rules"]["flags"]]
+            print(f"       flags: {', '.join(codes) or 'none'}")
+            if res["snapshot"]["errors"]:
+                print(f"       data errors: {'; '.join(f'{k}: {v[:80]}' for k, v in res['snapshot']['errors'].items())}")
         print(f"Done. Agent cost: ${total:.4f}")
 
     elif args.cmd == "label":

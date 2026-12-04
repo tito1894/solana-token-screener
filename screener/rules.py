@@ -85,6 +85,11 @@ def evaluate(snap_views: dict) -> dict:
     elif r.get("available") and r.get("lp_locked_pct", 0) < 50 and m.get("dex") not in (None, "pumpfun"):
         add("LP_NOT_LOCKED", "medium", 10, f"Only {r.get('lp_locked_pct', 0):.0f}% of LP locked or burned.")
 
+    # Missing core data is a risk in itself: say so explicitly instead of silently skipping.
+    missing_core = [k for k in ("authorities", "holders", "market") if "error" in (snap_views.get(k) or {"error": 1})]
+    if missing_core:
+        add("INSUFFICIENT_DATA", "medium", 20, f"Could not fetch: {', '.join(missing_core)}. Verdict is incomplete.")
+
     score = min(100, sum(fl.points for fl in flags))
     has_critical = any(fl.severity == "critical" for fl in flags)
     if has_critical or score >= 50:
