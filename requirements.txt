@@ -1,0 +1,7 @@
+anthropic>=2.0
+requests>=2.31
+python-dotenv>=1.0
+solders>=0.21
+pandas>=2.0
+streamlit>=1.30
+pytest>=8.0
