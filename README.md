@@ -77,7 +77,35 @@ Stage 3 (~1,100 credits)   deep holder profiling, only for stage-2 survivors and
 
 ## Results
 
-_To be filled in after the first labelled run._
+### First run: 4 Dec 2026, rules only, 6-hour horizon (lane `scan`)
+
+162 new Solana tokens were screened between about 13:45 and 16:00 CET and labelled 6 hours later. "Rugged" means the price fell at least 80% or liquidity dropped under $1k.
+
+| | n | rugged at 6h | 95% CI |
+|---|---|---|---|
+| All tokens (base rate) | 162 | 66% | 58-73% |
+| Verdict **avoid** | 18 | 72% | 49-88% |
+| Verdict **caution** | 120 | 62% | 53-70% |
+| Verdict **no major red flags** | 24 | **83%** | 64-93% |
+
+| Model | Precision | Recall | Flag rate |
+|---|---|---|---|
+| Rules, "avoid" only | 72% | 12% | 11% |
+| Rules, "avoid" or "caution" | 63% | 81% | 85% |
+| Flag everything (baseline) | 66% | 100% | 100% |
+
+**What this shows**
+- **The rules found no edge in this sample.** "Avoid" is 6 points above the base rate, which is well inside the noise at n=18. Counting "caution" as a flag does *worse* than flagging everything.
+- **Tokens with no red flags rugged more often than average** (83% vs 66%, p of about 0.05 one-sided). This could be chance, but it is the opposite of what the screener is meant to do, so it is treated as a real problem until shown otherwise.
+- **Two in three new tokens are dead within 6 hours whatever the checks say.** Most of that is ordinary failure, not a scam. The checks look for manipulation (authorities, concentration, fresh wallets, deployer), and in this sample manipulation signals did not separate the tokens that died from the ones that survived.
+
+**Likely reasons, to test next**
+1. **The label mixes rugs with normal deaths.** A -80% move after the hype fades is not the same as a liquidity pull or a dev dump. Next step: separate "rug" (liquidity removed, or dev or insiders sold) from "faded".
+2. **No traction filter.** The scan took any new pool with more than $3k liquidity, so most tokens were dead on arrival. Lane A in v2 only screens tokens with real volume and trades, which should change both the base rate and which signals matter.
+3. **"Clean" tokens may be cleaner-looking scams.** Organised launches hide supply across aged wallets, so the top-10/fresh-wallet checks miss them. That is what the deep holder profiling (funding links, same-block buys) is for.
+4. **Small sample, one afternoon, one horizon.** These numbers are preliminary.
+
+**Not changed after seeing these results:** the rules are left as they were. Any recalibration will be tested on a new sample, so it isn't fitted to this one.
 
 ## Setup
 
