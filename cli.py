@@ -3,12 +3,14 @@
   python cli.py screen <mint>            screen one token (agent + rules)
   python cli.py screen <mint> --no-agent rules only, no API cost
   python cli.py scan --n 20              screen the newest Solana pools and save them
+  python cli.py scan --repeat 6 --every 20   six rounds, 20 minutes apart (skips tokens already screened)
   python cli.py label --horizon 6        record outcomes for screenings older than 6h
   python cli.py evaluate --horizon 6     compare agent vs rules on labelled screenings
 """
 import argparse
 import json
 import sys
+import time
 
 from screener import config, db, evaluate, pipeline
 from screener.collector import utc
@@ -38,6 +40,31 @@ def print_result(res: dict) -> None:
     elif res.get("agent_error"):
         print(f"\nAgent failed: {res['agent_error']}")
     print("\nNot financial advice. 'No major red flags' does not mean safe.")
+
+
+def run_scan(conn, args, already: set) -> None:
+    print("Finding new tokens...")
+    mints = pipeline.discover_new_tokens(args.n, args.min_liquidity, exclude=already)
+    print(f"Screening {len(mints)} new tokens...")
+    total = 0.0
+    for i, mint in enumerate(mints, 1):
+        try:
+            res = pipeline.screen(mint, use_agent=not args.no_agent)
+        except Exception as e:  # keep the batch going; one bad token shouldn't stop it
+            print(f"{i:>3}. {mint}  ERROR {e}")
+            continue
+        db.save_screening(conn, res)
+        total += res["cost_usd"]
+        sym = res["snapshot"]["views"].get("market", {}).get("symbol") or "?"
+        agent_v = res["agent"]["verdict"]["verdict"] if res.get("agent") else "-"
+        print(f"{i:>3}. {sym[:12]:<12} rules={res['rules']['verdict']:<19} score={res['rules']['risk_score']:<4}"
+              f"agent={agent_v:<19} final={res['final_verdict']}")
+        codes = [f["code"] for f in res["rules"]["flags"]]
+        print(f"       flags: {', '.join(codes) or 'none'}")
+        if res["snapshot"]["errors"]:
+            print(f"       data errors: {'; '.join(f'{k}: {v[:80]}' for k, v in res['snapshot']['errors'].items())}")
+    n_total = conn.execute("SELECT COUNT(*) FROM screenings").fetchone()[0]
+    print(f"Done. Agent cost: ${total:.4f}. Total screenings in database: {n_total}")
 
 
 def run_demo(n: int, seed: int) -> int:
@@ -85,6 +112,8 @@ def main(argv=None) -> int:
     sc.add_argument("--n", type=int, default=20)
     sc.add_argument("--min-liquidity", type=float, default=3_000)
     sc.add_argument("--no-agent", action="store_true")
+    sc.add_argument("--repeat", type=int, default=1, help="number of scan rounds")
+    sc.add_argument("--every", type=float, default=20, help="minutes between rounds")
     lb = sub.add_parser("label")
     lb.add_argument("--horizon", type=float, default=6)
     ev = sub.add_parser("evaluate")
@@ -111,27 +140,14 @@ def main(argv=None) -> int:
             print_result(res)
 
     elif args.cmd == "scan":
-        print("Finding new tokens...")
-        mints = pipeline.discover_new_tokens(args.n, args.min_liquidity)
-        print(f"Screening {len(mints)} new tokens...")
-        total = 0.0
-        for i, mint in enumerate(mints, 1):
-            try:
-                res = pipeline.screen(mint, use_agent=not args.no_agent)
-            except Exception as e:  # keep the batch going; one bad token shouldn't stop it
-                print(f"{i:>3}. {mint}  ERROR {e}")
-                continue
-            db.save_screening(conn, res)
-            total += res["cost_usd"]
-            sym = res["snapshot"]["views"].get("market", {}).get("symbol") or "?"
-            agent_v = res["agent"]["verdict"]["verdict"] if res.get("agent") else "-"
-            print(f"{i:>3}. {sym[:12]:<12} rules={res['rules']['verdict']:<19} score={res['rules']['risk_score']:<4}"
-                  f"agent={agent_v:<19} final={res['final_verdict']}")
-            codes = [f["code"] for f in res["rules"]["flags"]]
-            print(f"       flags: {', '.join(codes) or 'none'}")
-            if res["snapshot"]["errors"]:
-                print(f"       data errors: {'; '.join(f'{k}: {v[:80]}' for k, v in res['snapshot']['errors'].items())}")
-        print(f"Done. Agent cost: ${total:.4f}")
+        for rnd in range(1, args.repeat + 1):
+            if args.repeat > 1:
+                print(f"\n=== Round {rnd}/{args.repeat} ({time.strftime('%H:%M')}) ===")
+            already = {r[0] for r in conn.execute("SELECT DISTINCT mint FROM screenings")}
+            run_scan(conn, args, already)
+            if rnd < args.repeat:
+                print(f"Next round in {args.every:g} minutes (Ctrl+C to stop).")
+                time.sleep(args.every * 60)
 
     elif args.cmd == "label":
         rows = db.pending_outcomes(conn, args.horizon)

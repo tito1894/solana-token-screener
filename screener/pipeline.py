@@ -33,11 +33,12 @@ def screen(mint: str, use_agent: bool = True, client=None, collector: TokenColle
     }
 
 
-def discover_new_tokens(limit: int, min_liquidity: float = 5_000, verbose: bool = True) -> list[str]:
+def discover_new_tokens(limit: int, min_liquidity: float = 5_000, verbose: bool = True,
+                        exclude: set | None = None) -> list[str]:
     """Recently created Solana pools with some liquidity, de-duplicated by mint.
     Source 1: GeckoTerminal new pools (up to 10 pages of 20). Source 2: DexScreener's
     latest token profiles, checked for liquidity, if source 1 runs short."""
-    seen, out = set(), []
+    seen, out = set(exclude or ()), []
     stats = {"pools_seen": 0, "low_liquidity": 0, "duplicates": 0}
     for page in range(1, 11):
         try:
@@ -78,7 +79,7 @@ def discover_new_tokens(limit: int, min_liquidity: float = 5_000, verbose: bool 
                 print(f"  DexScreener profiles failed: {e}")
     if verbose:
         print(f"  Discovery: {stats['pools_seen']} new pools seen, {stats['low_liquidity']} skipped for "
-              f"liquidity < ${min_liquidity:,.0f}, {stats['duplicates']} duplicates -> {len(out)} tokens")
+              f"liquidity < ${min_liquidity:,.0f}, {stats['duplicates']} duplicates or already screened -> {len(out)} tokens")
     return out
 
 

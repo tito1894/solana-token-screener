@@ -75,9 +75,9 @@ def evaluate(snap_views: dict) -> dict:
         if (d.get("deployer_holds_pct") or 0) >= 5:
             add("DEPLOYER_HOLDS_SUPPLY", "medium", 10, f"Deployer still holds {d['deployer_holds_pct']:.1f}%.")
         if d.get("tx_count_seen") is not None and not d.get("history_capped") and (d.get("age_days_seen") or 0) < 1:
-            add("FRESH_DEPLOYER", "medium", 8, "Deployer wallet is less than a day old.")
+            add("FRESH_DEPLOYER", "medium", 10, "Deployer wallet is less than a day old.")
         if d.get("history_capped") and (d.get("age_days_seen") or 99) < 2:
-            add("SERIAL_DEPLOYER_PATTERN", "medium", 8, "Deployer made 100+ transactions in under 2 days.")
+            add("SERIAL_DEPLOYER_PATTERN", "medium", 12, "Deployer made 100+ transactions in under 2 days.")
 
     # Second opinion.
     if r.get("rugged"):
@@ -94,7 +94,8 @@ def evaluate(snap_views: dict) -> dict:
     has_critical = any(fl.severity == "critical" for fl in flags)
     if has_critical or score >= 50:
         verdict = "avoid"
-    elif score >= 20:
+    elif score >= 20 or sum(fl.severity in ("medium", "high") for fl in flags) >= 2:
+        # Two independent medium-or-worse warnings are never "no major red flags".
         verdict = "caution"
     else:
         verdict = "no_major_red_flags"

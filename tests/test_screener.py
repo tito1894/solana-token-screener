@@ -113,3 +113,13 @@ def test_discovery_paginates_and_picks_non_sol_side(monkeypatch):
     monkeypatch.setattr(gt, "get_json", fake_page_json)
     mints = pipeline.discover_new_tokens(25, 5_000, verbose=False)
     assert len(mints) == 25 and all(m.startswith("tok") for m in mints)
+
+
+def test_two_medium_flags_are_at_least_caution():
+    views = {"market": {"found": True, "liquidity_usd": 50_000, "market_cap_usd": 500_000, "dex": "raydium"},
+             "authorities": {"mint_authority_active": False}, "holders": {"top10_wallet_pct": 10, "top1_wallet_pct": 2},
+             "fresh_wallets": {}, "rugcheck": {"available": True, "lp_locked_pct": 0},
+             "deployer": {"history_capped": True, "age_days_seen": 1, "tx_count_seen": 100}}
+    res = rules.evaluate(views)
+    assert {f["code"] for f in res["flags"]} == {"SERIAL_DEPLOYER_PATTERN", "LP_NOT_LOCKED"}
+    assert res["verdict"] == "caution"
