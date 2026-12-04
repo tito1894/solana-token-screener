@@ -40,6 +40,40 @@ def print_result(res: dict) -> None:
     print("\nNot financial advice. 'No major red flags' does not mean safe.")
 
 
+def run_demo(n: int, seed: int) -> int:
+    import random
+    from collections import Counter
+
+    from screener import demo
+    from screener.collector import TokenCollector
+
+    print("=" * 78)
+    print("DEMO MODE: simulated tokens, simulated outcomes, offline stand-in instead of Claude.")
+    print("It shows the pipeline working end to end. The numbers are NOT real accuracy results.")
+    print("=" * 78)
+    path = config.ROOT / "data" / "demo.db"
+    path.unlink(missing_ok=True)
+    conn = db.connect(path)
+    rng = random.Random(seed + 1)
+    tokens = demo.make_universe(n, seed)
+    print(f"\n{'#':>3} {'symbol':<7}{'archetype (hidden)':<20}{'rules':<20}{'agent':<20}{'final':<20}{'outcome'}")
+    for t in tokens:
+        col = TokenCollector(t["mint"], rpc=demo.SimRpc(t), dex=demo.SimDex(t), rug=demo.SimRug(t), now=demo.NOW)
+        res = pipeline.screen(t["mint"], client=demo.OfflineAgentClient(), collector=col)
+        res["agent"]["model"] = "offline-stand-in"
+        sid = db.save_screening(conn, res)
+        out = demo.simulate_outcome(t, rng)
+        db.save_outcome(conn, sid, 6, out["price"], out["liq"], out["ret"], out["rugged"])
+        print(f"{t['i'] + 1:>3} {t['symbol']:<7}{t['archetype']:<20}{res['rules']['verdict']:<20}"
+              f"{res['agent']['verdict']['verdict']:<20}{res['final_verdict']:<20}"
+              f"{'RUGGED' if out['rugged'] else 'alive'} {out['ret']:+.0f}%")
+    print(f"\nArchetype mix: {dict(Counter(t['archetype'] for t in tokens))}")
+    print()
+    print(evaluate.format_report(evaluate.compare(db.labelled(conn, 6)), 6))
+    print(f"\nSaved to {path}. View it with: SCREENER_DB={path} streamlit run app.py")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Solana token screening agent")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -55,7 +89,13 @@ def main(argv=None) -> int:
     lb.add_argument("--horizon", type=float, default=6)
     ev = sub.add_parser("evaluate")
     ev.add_argument("--horizon", type=float, default=6)
+    dm = sub.add_parser("demo", help="no keys, no network: simulated tokens and outcomes")
+    dm.add_argument("--n", type=int, default=40)
+    dm.add_argument("--seed", type=int, default=7)
     args = p.parse_args(argv)
+
+    if args.cmd == "demo":
+        return run_demo(args.n, args.seed)
 
     if not config.HELIUS_API_KEY:
         print("Note: HELIUS_API_KEY not set, using the public Solana RPC (slow, rate-limited).", file=sys.stderr)

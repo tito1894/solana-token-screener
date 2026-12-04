@@ -63,11 +63,19 @@ Fill in `.env`:
 - `HELIUS_API_KEY`: free at [helius.dev](https://helius.dev). Without it, the slow public RPC is used.
 - `ANTHROPIC_API_KEY`: from the [Claude Console](https://platform.claude.com). Set a monthly spend limit there. Alternatively, run `ant auth login` once and leave this blank.
 
+## Demo mode (no keys, no network)
+
+```bash
+python cli.py demo --n 40
+```
+
+This runs the whole pipeline on 40 **simulated** launches: organic tokens, bundled launches, dev-controlled mint, honeypot freeze, thin liquidity, and a whale deployer. Outcomes are simulated too, and an offline stand-in policy replaces Claude. The collector, rules, agent loop, guardrails, storage and evaluation code are the real ones. Use it to see the system work. Its numbers are **not** evidence of accuracy.
+
 ## Usage
 
 ```bash
 python cli.py screen <mint>             # agent + rules, prints the verdict
-python cli.py screen <mint> --no-agent  # rules only, free
+python cli.py screen <mint> --no-agent  # rules only: free, works with no keys at all
 python cli.py scan --n 20               # screen the 20 newest pools with >= $5k liquidity
 python cli.py label --horizon 6         # label screenings that are at least 6h old
 python cli.py evaluate --horizon 6      # agent vs rules vs baselines

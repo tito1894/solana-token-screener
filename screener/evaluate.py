@@ -27,6 +27,9 @@ def compare(rows) -> dict:
         "rules": _metrics([r["rules_verdict"] == "avoid" for r in rows], rugged),
         "final": _metrics([r["final_verdict"] == "avoid" for r in rows], rugged),
         "naive_flag_all": _metrics([True] * len(rows), rugged),
+        # Looser reading: anything not cleared (avoid or caution) counts as a flag.
+        "rules_any_flag": _metrics([r["rules_verdict"] != "no_major_red_flags" for r in rows], rugged),
+        "final_any_flag": _metrics([r["final_verdict"] != "no_major_red_flags" for r in rows], rugged),
     }
     with_agent = [r for r in rows if r["agent_verdict"]]
     if with_agent:
@@ -50,8 +53,9 @@ def format_report(res: dict, horizon: float) -> str:
         return "n/a" if x is None else f"{100 * x:.0f}%"
 
     lines = [f"Evaluation at {horizon:g}h horizon. Base rate rugged: {pct(res['base_rate_rugged'])}", ""]
+    lines.append("Positive = verdict 'avoid' (the *_any_flag rows count 'caution' too).")
     lines.append(f"{'model':<16}{'n':>5}{'precision':>11}{'recall':>9}{'flag rate':>11}{'accuracy':>10}")
-    for name in ("rules", "agent_raw", "final", "naive_flag_all"):
+    for name in ("rules", "agent_raw", "final", "rules_any_flag", "final_any_flag", "naive_flag_all"):
         m = res.get(name)
         if m:
             lines.append(f"{name:<16}{m['n']:>5}{pct(m['precision']):>11}{pct(m['recall']):>9}{pct(m['flag_rate']):>11}{pct(m['accuracy']):>10}")

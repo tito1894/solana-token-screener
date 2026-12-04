@@ -4,13 +4,15 @@ import json
 import pandas as pd
 import streamlit as st
 
-from screener import db, evaluate, pipeline
+from screener import config, db, evaluate, pipeline
 
 st.set_page_config(page_title="Solana Token Screener", layout="wide")
 st.title("Solana Token Screener")
 st.caption("AI agent + rule engine for rug-pull and manipulation risk. Not financial advice: "
            "'no major red flags' never means safe.")
 
+if "demo" in config.DB_PATH.name:
+    st.warning("DEMO DATA: simulated tokens and outcomes, offline stand-in instead of Claude. Not real results.")
 conn = db.connect()
 COLORS = {"avoid": "🔴", "caution": "🟠", "no_major_red_flags": "🟢"}
 
@@ -75,7 +77,7 @@ with tab_eval:
     else:
         res = evaluate.compare(rows)
         table = []
-        for name in ("rules", "agent_raw", "final", "naive_flag_all"):
+        for name in ("rules", "agent_raw", "final", "rules_any_flag", "final_any_flag", "naive_flag_all"):
             m = res.get(name)
             if m:
                 table.append({"model": name, **{k: m[k] for k in ("n", "precision", "recall", "flag_rate", "accuracy", "tp", "fp", "fn", "tn")}})

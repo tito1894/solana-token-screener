@@ -89,3 +89,11 @@ def test_db_roundtrip_and_evaluation(tmp_path):
     r = evaluate.compare(rows)
     assert r["rules"]["n"] == 4
     assert "precision" in evaluate.format_report(r, 6)
+
+
+def test_demo_runs_end_to_end(tmp_path, monkeypatch, capsys):
+    import cli
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    assert cli.main(["demo", "--n", "12"]) == 0
+    out = capsys.readouterr().out
+    assert "DEMO MODE" in out and "naive_flag_all" in out
