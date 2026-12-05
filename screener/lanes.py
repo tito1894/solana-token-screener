@@ -75,10 +75,14 @@ def check_lane_a(stream_metrics: dict, mint: str, gate: dict | None = None) -> t
     except HttpError:
         pm = {}
     m = dict(stream_metrics)
-    for k in ("mcap_usd", "volume_1h_usd", "trades_1h", "buy_share"):
-        if pm.get(k) is not None and pm.get(k) != 0:
-            m[k] = pm[k]
-    on_curve = pm.get("dex") in (None, "pumpfun") and not stream_metrics.get("migrated")
+    # DexScreener sometimes returns a junk pair for brand-new tokens (mcap $1, liquidity $2).
+    # Only trust it when its numbers look real; otherwise keep the stream's.
+    pm_ok = (pm.get("mcap_usd") or 0) >= 1_000
+    if pm_ok:
+        for k in ("mcap_usd", "volume_1h_usd", "trades_1h", "buy_share"):
+            if pm.get(k) is not None and pm.get(k) != 0:
+                m[k] = pm[k]
+    on_curve = (not pm_ok) or (pm.get("dex") in (None, "pumpfun") and not stream_metrics.get("migrated"))
     m["liquidity_usd"] = stream_metrics.get("curve_liquidity_usd") if on_curve else pm.get("liquidity_usd")
     m["liquidity_basis"] = "bonding curve SOL" if on_curve else "DEX pool"
     m["dex"] = pm.get("dex")

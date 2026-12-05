@@ -133,7 +133,7 @@ class Tracker:
                 "curve_liquidity_usd": st.curve_sol * sol_usd,
                 "migrated": st.migrated,
             }
-            if st.migrated and now - st.last_dex_check >= 600:
+            if st.migrated and st.total_trades >= TRIAL_MIN_TRADES and now - st.last_dex_check >= 600:
                 # After migration, trades move to an AMM the stream may not cover: check DexScreener instead.
                 st.last_dex_check = now
                 out.append((st, m))

@@ -169,3 +169,12 @@ def test_rules_v2_makes_unlocked_lp_critical_and_mutes_noisy_flags():
     views["market"]["dex"] = "pumpfun"   # bonding curve: no LP to pull
     v2 = rules.evaluate(views, version=2)
     assert v2["verdict"] == "no_major_red_flags" and v2["risk_score"] == 0
+
+
+def test_lane_a_ignores_junk_dexscreener_pair(monkeypatch):
+    monkeypatch.setattr(lanes.dexscreener, "main_pair", lambda mint: {
+        "dexId": "pumpswap", "marketCap": 1, "liquidity": {"usd": 2}, "volume": {"h1": 348}, "txns": {"h1": {"buys": 1, "sells": 1}}})
+    sm = {"age_min": 40, "curve_liquidity_usd": 12_000, "mcap_usd": 50_000, "volume_1h_usd": 25_000,
+          "trades_1h": 200, "buy_share": 0.6, "migrated": False}
+    ok, m, fails = lanes.check_lane_a(sm, "x")
+    assert ok, fails

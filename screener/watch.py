@@ -26,6 +26,7 @@ class Worker:
         self.counts = {"new": {"gated": 0, "screened": 0, "deep": 0, "gate_checked": 0},
                        "revival": {"gated": 0, "screened": 0, "deep": 0, "gate_checked": 0, "candidates": 0}}
         self.cap_hit = False
+        self.logged_fail: set[str] = set()
 
     def _db(self):
         if self.conn is None:
@@ -89,7 +90,8 @@ class Worker:
                 continue
             self.counts["new"]["gate_checked"] += 1
             ok, metrics, fails = lanes.check_lane_a(sm, mint)
-            if not ok:
+            if not ok and mint not in self.logged_fail:
+                self.logged_fail.add(mint)
                 self.log(f"  [new    ] gate fail {mint[:8]}… ({metrics.get('age_min')} min old): {'; '.join(fails)}")
             if ok:
                 self.counts["new"]["gated"] += 1
