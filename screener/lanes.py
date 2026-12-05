@@ -214,3 +214,23 @@ def check_lane_b(c: dict, gate: dict | None = None, ohlcv=ohlcv_hourly, now: flo
     if sr["ratio"] is None or sr["ratio"] < gate["min_surge_ratio"]:
         fails.append(f"surge ratio {sr['ratio']}")
     return not fails, m, fails
+
+
+def dex_batch(mints: list[str]) -> dict[str, dict]:
+    """DexScreener metrics for up to 30 mints per call (free). Missing mints have no pair yet."""
+    out = {}
+    for i in range(0, len(mints), 30):
+        chunk = mints[i:i + 30]
+        try:
+            data = get_json(f"https://api.dexscreener.com/tokens/v1/solana/{','.join(chunk)}")
+        except HttpError:
+            continue
+        pairs = data if isinstance(data, list) else data.get("pairs") or []
+        for p in pairs:
+            mint = (p.get("baseToken") or {}).get("address")
+            if not mint:
+                continue
+            vol = (p.get("volume") or {}).get("h1") or 0
+            if mint not in out or vol > (out[mint].get("volume_1h_usd") or 0):
+                out[mint] = _pair_metrics(p)
+    return out

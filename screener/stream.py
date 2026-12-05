@@ -49,7 +49,8 @@ class TokenState:
 class Tracker:
     def __init__(self):
         self.tokens: dict[str, TokenState] = {}
-        self.stats = {"launches_seen": 0, "dropped": 0, "trades_seen": 0, "migrations_seen": 0}
+        self.stats = {"launches_seen": 0, "dropped": 0, "trades_seen": 0, "migrations_seen": 0, "other_msgs": 0}
+        self.other_samples: list[str] = []  # first few non-trade messages (subscription replies, errors)
         self.to_subscribe: list[str] = []
         self.to_unsubscribe: list[str] = []
         self.dirty: set[str] = set()  # tokens whose DB row needs updating
@@ -60,6 +61,9 @@ class Tracker:
         tx = msg.get("txType")
         mint = msg.get("mint")
         if not mint or not tx:
+            self.stats["other_msgs"] += 1
+            if len(self.other_samples) < 5:
+                self.other_samples.append(str(msg)[:200])
             return  # subscription confirmations and errors
         if tx == "create":
             self.stats["launches_seen"] += 1
@@ -104,13 +108,29 @@ class Tracker:
             idle_min = (now - max(st.last_trade_at or st.created_at, self.blind_until)) / 60
             if st.created_at < self.blind_until and st.total_trades < TRIAL_MIN_TRADES and now - self.blind_until < TRIAL_MINUTES * 60:
                 continue  # its trial overlapped the outage: give it a fresh window
-            no_traction = age_min >= TRIAL_MINUTES and st.total_trades < TRIAL_MIN_TRADES
+            # If the feed isn't delivering trades at all, traction is judged from DexScreener instead
+            # (see dex_due / drop_quiet), so don't drop tokens for stream silence.
+            stream_trades = self.stats["trades_seen"] > 0
+            no_traction = stream_trades and age_min >= TRIAL_MINUTES and st.total_trades < TRIAL_MIN_TRADES
+            if not stream_trades:
+                idle_min = 0
             if st.migrated and age_min < 24 * 60:
                 continue  # migrated tokens are re-checked on DexScreener, not dropped for stream silence
             if no_traction or idle_min >= DROP_IDLE_MINUTES or age_min >= 24 * 60:
                 del self.tokens[mint]
                 self.to_unsubscribe.append(mint)
                 self.stats["dropped"] += 1
+
+    def dex_due(self, now: float, min_age_min: float, every_s: float = 600) -> list["TokenState"]:
+        """Tokens old enough for a DexScreener traction check, not checked in the last `every_s`."""
+        return [st for st in self.tokens.values()
+                if not st.gated and (now - st.created_at) / 60 >= min_age_min and now - st.last_dex_check >= every_s]
+
+    def drop(self, mint: str) -> None:
+        if mint in self.tokens:
+            del self.tokens[mint]
+            self.to_unsubscribe.append(mint)
+            self.stats["dropped"] += 1
 
     def pregate(self, sol_usd: float, gate: dict, now: float | None = None) -> list[tuple[TokenState, dict]]:
         """Lane A checks we can do from the stream alone (free). Survivors get a DexScreener check."""

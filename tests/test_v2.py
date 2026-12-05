@@ -178,3 +178,16 @@ def test_lane_a_ignores_junk_dexscreener_pair(monkeypatch):
           "trades_1h": 200, "buy_share": 0.6, "migrated": False}
     ok, m, fails = lanes.check_lane_a(sm, "x")
     assert ok, fails
+
+
+def test_no_stream_trades_means_no_drop_and_dex_due():
+    t = Tracker()
+    t0 = 1_000_000.0
+    t.handle(create("a"), t0)
+    t.handle({"message": "error: something"}, t0)
+    t.prune(t0 + 30 * 60)
+    assert "a" in t.tokens and t.stats["other_msgs"] == 1
+    due = t.dex_due(t0 + 30 * 60, 15)
+    assert [s.mint for s in due] == ["a"]
+    t.drop("a")
+    assert not t.tokens and t.to_unsubscribe == ["a"]

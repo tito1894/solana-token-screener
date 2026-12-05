@@ -14,6 +14,7 @@ from .stream import PUMPPORTAL_WS, Tracker
 GATE_EVERY_S = 60
 REVIVAL_EVERY_S = 15 * 60
 REPORT_EVERY_S = 5 * 60
+QUIET_VOLUME_USD = 2_000   # a token with less than this in its last hour is dropped from the watch
 
 
 class Worker:
@@ -27,6 +28,7 @@ class Worker:
                        "revival": {"gated": 0, "screened": 0, "deep": 0, "gate_checked": 0, "candidates": 0}}
         self.cap_hit = False
         self.logged_fail: set[str] = set()
+        self.dex_checked = 0
 
     def _db(self):
         if self.conn is None:
@@ -175,6 +177,26 @@ async def run(deep_mode: str = "auto", lanes_on: set[str] | None = None, log=pri
                 sol_now = await worker.run(lanes.sol_usd)
                 pre = tracker.pregate(sol_now, config.LANE_A, now)
                 cands = [(st.mint, m, st.creator) for st, m in pre]
+                # Traction check from DexScreener: works even if the feed sends no trades.
+                due = tracker.dex_due(now, config.LANE_A["min_age_min"])[:300]
+                if due:
+                    dex = await worker.run(lanes.dex_batch, [st.mint for st in due])
+                    worker.dex_checked += len(due)
+                    g = config.LANE_A
+                    for st in due:
+                        st.last_dex_check = now
+                        d = dex.get(st.mint)
+                        if not d or (d.get("volume_1h_usd") or 0) < QUIET_VOLUME_USD:
+                            if st.total_trades < 40:
+                                tracker.drop(st.mint)
+                            continue
+                        if (d.get("volume_1h_usd") or 0) >= g["min_volume_1h_usd"] * 0.8 and (d.get("trades_1h") or 0) >= g["min_trades_1h"] * 0.8:
+                            sm = {"age_min": round((now - st.created_at) / 60, 1), "curve_liquidity_usd": st.curve_sol * sol_now,
+                                  "mcap_usd": d.get("mcap_usd"), "volume_1h_usd": d.get("volume_1h_usd"),
+                                  "trades_1h": d.get("trades_1h"), "buy_share": d.get("buy_share"),
+                                  "migrated": st.migrated or d.get("dex") not in (None, "pumpfun")}
+                            if all(c[0] != st.mint for c in cands):
+                                cands.append((st.mint, sm, st.creator))
                 passed = await worker.run(worker.gate_lane_a, cands)
                 for mint, metrics, creator in passed:
                     if mint in tracker.tokens:
@@ -187,6 +209,11 @@ async def run(deep_mode: str = "auto", lanes_on: set[str] | None = None, log=pri
             if now - last_rep >= REPORT_EVERY_S:
                 last_rep = now
                 log(await worker.run(worker.coverage, dict(tracker.stats), len(tracker.tokens)))
+                ts = tracker.stats
+                log(f"FEED      trades received {ts['trades_seen']:,} | other messages {ts['other_msgs']} | "
+                    f"migrations {ts['migrations_seen']} | DexScreener traction checks {worker.dex_checked:,}")
+                if ts["trades_seen"] == 0 and tracker.other_samples:
+                    log("          feed replies: " + " || ".join(tracker.other_samples[:3]))
 
     async def feed():
         backoff = 2
