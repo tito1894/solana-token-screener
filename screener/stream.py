@@ -54,7 +54,8 @@ class Tracker:
         self.to_subscribe: list[str] = []
         self.to_unsubscribe: list[str] = []
         self.dirty: set[str] = set()  # tokens whose DB row needs updating
-        self.blind_until = 0.0        # end of the last feed outage / machine sleep
+        self.blind_until = 0.0
+        self.trade_feed = False       # PumpPortal trade data needs a funded API key; DexScreener is used instead        # end of the last feed outage / machine sleep
 
     def handle(self, msg: dict, now: float | None = None) -> None:
         now = now or time.time()
@@ -73,7 +74,8 @@ class Tracker:
             st.mcap_sol = st.peak_mcap_sol = float(msg.get("marketCapSol") or 0)
             st.curve_sol = float(msg.get("vSolInBondingCurve") or 0)
             self.tokens[mint] = st
-            self.to_subscribe.append(mint)
+            if self.trade_feed:
+                self.to_subscribe.append(mint)
             self.dirty.add(mint)
         elif tx in ("buy", "sell"):
             st = self.tokens.get(mint)

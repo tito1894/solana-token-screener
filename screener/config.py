@@ -42,8 +42,10 @@ DAILY_CREDIT_CAP = int(os.getenv("DAILY_CREDIT_CAP", "25000"))
 # ---- Lane A: new launches (starting gate; all configurable) -------------------------
 LANE_A = {
     "min_age_min": 15, "max_age_h": 24,
-    "min_liquidity_usd": 10_000,        # bonding-curve tokens: SOL in the curve, in USD
-    "min_mcap_usd": 30_000, "max_mcap_usd": 3_000_000,
+    # Bonding-curve tokens: SOL in the curve, in USD. pump.fun graduates at roughly 85 SOL raised,
+    # so $10k liquidity / $30k mcap (the 4 Dec values) excluded almost every un-migrated token.
+    "min_liquidity_usd": 5_000,
+    "min_mcap_usd": 10_000, "max_mcap_usd": 3_000_000,
     "min_volume_1h_usd": 20_000, "min_trades_1h": 150,
     "min_buy_share": 0.30, "max_buy_share": 0.85,
 }

@@ -83,7 +83,15 @@ def check_lane_a(stream_metrics: dict, mint: str, gate: dict | None = None) -> t
             if pm.get(k) is not None and pm.get(k) != 0:
                 m[k] = pm[k]
     on_curve = (not pm_ok) or (pm.get("dex") in (None, "pumpfun") and not stream_metrics.get("migrated"))
-    m["liquidity_usd"] = stream_metrics.get("curve_liquidity_usd") if on_curve else pm.get("liquidity_usd")
+    if on_curve:
+        # Without the paid trade feed, the curve's SOL is only known at creation (~30 SOL), so
+        # estimate it from market cap: on pump.fun's constant-product curve
+        # mcap_sol = vSol^2 / (30 * 1.073e9) * 1e9  =>  vSol = sqrt(mcap_sol * 32.19).
+        sol = sol_usd()
+        est = (max(m.get("mcap_usd") or 0, 0) / sol * 32.19) ** 0.5 * sol if sol else 0
+        m["liquidity_usd"] = max(stream_metrics.get("curve_liquidity_usd") or 0, est)
+    else:
+        m["liquidity_usd"] = pm.get("liquidity_usd")
     m["liquidity_basis"] = "bonding curve SOL" if on_curve else "DEX pool"
     m["dex"] = pm.get("dex")
 

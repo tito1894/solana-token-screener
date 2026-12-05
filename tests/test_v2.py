@@ -39,6 +39,7 @@ def trade(mint, buy=True, sol=1.0, trader="t", mcap=300):
 
 def test_tracker_drops_dead_launches_and_pregates_live_ones():
     t = Tracker()
+    t.trade_feed = True
     t0 = 1_000_000.0
     t.handle(create("dead"), t0)
     t.handle(create("live"), t0)
@@ -64,6 +65,7 @@ def test_tracker_ignores_confirmations():
 # ---- lane gates -------------------------------------------------------------------
 
 def test_lane_a_uses_curve_liquidity_for_bonding_curve_tokens(monkeypatch):
+    monkeypatch.setattr(lanes, "sol_usd", lambda: 150.0)
     monkeypatch.setattr(lanes.dexscreener, "main_pair", lambda mint: {
         "dexId": "pumpfun", "marketCap": 60_000, "volume": {"h1": 25_000}, "txns": {"h1": {"buys": 120, "sells": 80}}})
     sm = {"age_min": 40, "curve_liquidity_usd": 12_000, "mcap_usd": 50_000, "volume_1h_usd": 21_000,
@@ -172,6 +174,7 @@ def test_rules_v2_makes_unlocked_lp_critical_and_mutes_noisy_flags():
 
 
 def test_lane_a_ignores_junk_dexscreener_pair(monkeypatch):
+    monkeypatch.setattr(lanes, "sol_usd", lambda: 150.0)
     monkeypatch.setattr(lanes.dexscreener, "main_pair", lambda mint: {
         "dexId": "pumpswap", "marketCap": 1, "liquidity": {"usd": 2}, "volume": {"h1": 348}, "txns": {"h1": {"buys": 1, "sells": 1}}})
     sm = {"age_min": 40, "curve_liquidity_usd": 12_000, "mcap_usd": 50_000, "volume_1h_usd": 25_000,
@@ -191,3 +194,13 @@ def test_no_stream_trades_means_no_drop_and_dex_due():
     assert [s.mint for s in due] == ["a"]
     t.drop("a")
     assert not t.tokens and t.to_unsubscribe == ["a"]
+
+
+def test_curve_liquidity_estimated_from_mcap(monkeypatch):
+    monkeypatch.setattr(lanes, "sol_usd", lambda: 55.0)
+    monkeypatch.setattr(lanes.dexscreener, "main_pair", lambda mint: {
+        "dexId": "pumpfun", "marketCap": 20_000, "volume": {"h1": 25_000}, "txns": {"h1": {"buys": 120, "sells": 80}}})
+    sm = {"age_min": 30, "curve_liquidity_usd": 1_700, "mcap_usd": 1_600, "migrated": False}
+    ok, m, fails = lanes.check_lane_a(sm, "x")
+    # 20k/55 = 364 SOL mcap -> vSol ~108 SOL -> ~$5.9k
+    assert 5_500 < m["liquidity_usd"] < 6_500 and ok, fails

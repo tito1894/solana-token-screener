@@ -29,6 +29,7 @@ class Worker:
         self.cap_hit = False
         self.logged_fail: set[str] = set()
         self.dex_checked = 0
+        self.feed_replies_shown = False
 
     def _db(self):
         if self.conn is None:
@@ -212,7 +213,8 @@ async def run(deep_mode: str = "auto", lanes_on: set[str] | None = None, log=pri
                 ts = tracker.stats
                 log(f"FEED      trades received {ts['trades_seen']:,} | other messages {ts['other_msgs']} | "
                     f"migrations {ts['migrations_seen']} | DexScreener traction checks {worker.dex_checked:,}")
-                if ts["trades_seen"] == 0 and tracker.other_samples:
+                if ts["trades_seen"] == 0 and tracker.other_samples and not worker.feed_replies_shown:
+                    worker.feed_replies_shown = True
                     log("          feed replies: " + " || ".join(tracker.other_samples[:3]))
 
     async def feed():
