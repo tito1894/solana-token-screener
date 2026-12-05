@@ -15,7 +15,15 @@ class Flag:
     detail: str
 
 
-def evaluate(snap_views: dict) -> dict:
+# Rules v2 (frozen 2026-12-05, chosen from the 4 Dec sample only; tested on later samples).
+# Changes vs v1: an unlocked LP on a DEX pool is critical (it matched 85% of liquidity pulls in
+# both halves of the 4 Dec sample); three flags that fired on most tokens without separating
+# outcomes score 0 (VERY_NEW_PAIR, FRESH_DEPLOYER, SERIAL_DEPLOYER_PATTERN).
+V2_ZERO = {"VERY_NEW_PAIR", "FRESH_DEPLOYER", "SERIAL_DEPLOYER_PATTERN"}
+BONDING_CURVE_DEXES = (None, "pumpfun", "meteoradbc")
+
+
+def evaluate(snap_views: dict, version: int = 1) -> dict:
     """snap_views: the 'views' dict from TokenCollector.snapshot()."""
     m = snap_views.get("market", {})
     a = snap_views.get("authorities", {})
@@ -82,7 +90,9 @@ def evaluate(snap_views: dict) -> dict:
     # Second opinion.
     if r.get("rugged"):
         add("RUGCHECK_RUGGED", "critical", 50, "RugCheck marks this token as rugged.")
-    elif r.get("available") and r.get("lp_locked_pct", 0) < 50 and m.get("dex") not in (None, "pumpfun"):
+    elif version >= 2 and r.get("available") and (r.get("lp_locked_pct") or 0) < 50 and m.get("dex") not in BONDING_CURVE_DEXES:
+        add("LP_NOT_LOCKED", "critical", 50, f"Only {r.get('lp_locked_pct') or 0:.0f}% of LP locked or burned: liquidity can be pulled.")
+    elif version < 2 and r.get("available") and r.get("lp_locked_pct", 0) < 50 and m.get("dex") not in (None, "pumpfun"):
         add("LP_NOT_LOCKED", "medium", 10, f"Only {r.get('lp_locked_pct', 0):.0f}% of LP locked or burned.")
 
     # Missing core data is a risk in itself: say so explicitly instead of silently skipping.
@@ -90,11 +100,13 @@ def evaluate(snap_views: dict) -> dict:
     if missing_core:
         add("INSUFFICIENT_DATA", "medium", 20, f"Could not fetch: {', '.join(missing_core)}. Verdict is incomplete.")
 
+    if version >= 2:
+        flags = [Flag(fl.code, "info", 0, fl.detail) if fl.code in V2_ZERO else fl for fl in flags]
     score = min(100, sum(fl.points for fl in flags))
     has_critical = any(fl.severity == "critical" for fl in flags)
     if has_critical or score >= 50:
         verdict = "avoid"
-    elif score >= 20 or sum(fl.severity in ("medium", "high") for fl in flags) >= 2:
+    elif score >= 20 or sum(fl.severity in ("medium", "high") for fl in flags) >= 2:  # 'info' flags don't count
         # Two independent medium-or-worse warnings are never "no major red flags".
         verdict = "caution"
     else:

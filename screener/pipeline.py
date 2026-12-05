@@ -83,6 +83,24 @@ def discover_new_tokens(limit: int, min_liquidity: float = 5_000, verbose: bool 
     return out
 
 
+def outcome_type(liq_before, liq_after, ret) -> str:
+    """Split 'rugged' into what actually happened.
+    pulled: pool liquidity vanished (<$1k and <10% of what it was), whatever the price says:
+            the LP was removed, so the last price is stale. This is the rug the screener targets.
+    faded:  price down 80%+ while the pool still holds liquidity (normal AMM decline / dump into the pool).
+    dead:   no meaningful liquidity left, but it was small to begin with.
+    invalid: liquidity at screening was already under $1k (bad data), excluded from scoring."""
+    if liq_before is not None and liq_before < 1000:
+        return "invalid"
+    if liq_after is not None and liq_before and liq_after < config.RUG_MIN_LIQUIDITY_USD and liq_after < 0.1 * liq_before:
+        return "pulled"
+    if ret is not None and ret <= -100 * config.RUG_PRICE_DROP:
+        return "faded"
+    if liq_after is not None and liq_after < config.RUG_MIN_LIQUIDITY_USD:
+        return "dead"
+    return "alive"
+
+
 def label_outcome(row) -> dict | None:
     """Look up the token now and decide whether it rugged since screening."""
     try:

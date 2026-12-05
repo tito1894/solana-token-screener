@@ -105,6 +105,29 @@ Stage 3 (~1,100 credits)   deep holder profiling, only for stage-2 survivors and
 3. **"Clean" tokens may be cleaner-looking scams.** Organised launches hide supply across aged wallets, so the top-10/fresh-wallet checks miss them. That is what the deep holder profiling (funding links, same-block buys) is for.
 4. **Small sample, one afternoon, one horizon.** These numbers are preliminary.
 
+### Follow-up (5 Dec): splitting "rugged", and rules v2
+
+"Rugged" mixed two different things. Labels are now split, from the same stored outcomes:
+- **pulled**: pool liquidity went to near zero (under $1k and under 10% of its starting value). The LP was removed, which is the rug the screener targets. Often the last price is stale and even *up*.
+- **faded**: price down 80% or more while the pool still has liquidity.
+- **dead / alive / invalid** (liquidity already under $1k at screening, so excluded).
+
+On 4 Dec: 59 pulled, 37 faded, 4 dead, 55 alive, 7 invalid.
+
+**Finding:** one signal separates pulls clearly. The LP was **not locked or burned** on a DEX pool for 85% of the tokens it flagged, which then got pulled. This held in both halves of the day separately (first half: precision 85%, recall 63%; second half: 84% and 81%). v1 gave that flag only 10 points, and three other flags fired on most tokens with no signal (VERY_NEW_PAIR on 94%, FRESH_DEPLOYER and SERIAL_DEPLOYER_PATTERN on about a third each).
+
+**Rules v2** (frozen 5 Dec, in `rules.py`): an unlocked LP on a DEX pool is critical, and those three flags score 0. Nothing else changed.
+
+| Target: liquidity pulled (n=155) | Precision | Recall | Flag rate |
+|---|---|---|---|
+| Base rate | 38% | | |
+| Rules v1, "avoid" | 17% | 3% | 8% |
+| Rules v2, "avoid" | 80% | 73% | 35% |
+
+**These v2 numbers are in-sample:** v2 was designed after looking at this data, so they're an upper bound. The real test is screenings from 5 Dec onwards, which v2 never saw: `python cli.py evaluate --target pulled --since 2026-12-05`. Bonding-curve tokens (pump.fun before migration) have no LP to pull, so v2 says nothing about them; dev and insider dumps there need trade-level data.
+
+**Known weak checks:** the fresh-wallet check almost never fires, and the deployer checks fire on most tokens. Both need fixing before they can carry weight.
+
 **Not changed after seeing these results:** the rules are left as they were. Any recalibration will be tested on a new sample, so it isn't fitted to this one.
 
 ## Setup

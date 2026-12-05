@@ -137,6 +137,9 @@ def main(argv=None) -> int:
     ev = sub.add_parser("evaluate")
     ev.add_argument("--horizon", type=float, default=6)
     ev.add_argument("--lane", choices=["scan", "new", "revival"], help="evaluate one lane only (default: all)")
+    ev.add_argument("--target", choices=["rugged", "pulled", "dead_any"], default="rugged",
+                    help="pulled = liquidity removed (the rug the screener targets); rugged = the original label")
+    ev.add_argument("--since", help="only screenings on/after this date, e.g. 2026-12-05 (for out-of-sample tests)")
     wt = sub.add_parser("watch", help="live feed -> free gates -> staged screening (Ctrl+C to stop)")
     wt.add_argument("--lanes", default="new,revival", help="new, revival, or both (default)")
     wt.add_argument("--deep", choices=["auto", "off", "always"], default="auto",
@@ -297,12 +300,19 @@ def main(argv=None) -> int:
 
     elif args.cmd == "evaluate":
         rows = db.labelled(conn, args.horizon, args.lane)
+        if args.since:
+            import datetime as _dt
+            cut = _dt.datetime.fromisoformat(args.since).replace(tzinfo=_dt.timezone.utc).timestamp()
+            rows = [r for r in rows if r["screened_at"] >= cut]
+            print(f"Screenings since {args.since} (UTC)")
+        if rows:
+            print(f"Outcome types: {evaluate.outcome_counts(rows)}")
         if args.lane:
             print(f"Lane: {args.lane}")
         if not rows:
             print("No labelled screenings yet. Run `scan`, wait, then `label`.")
             return 1
-        print(evaluate.format_report(evaluate.compare(rows), args.horizon))
+        print(evaluate.format_report(evaluate.compare(rows, args.target), args.horizon))
     return 0
 
 

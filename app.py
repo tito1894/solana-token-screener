@@ -90,7 +90,7 @@ with tab_eval:
     else:
         res = evaluate.compare(rows)
         table = []
-        for name in ("rules", "agent_raw", "final", "rules_any_flag", "final_any_flag", "naive_flag_all"):
+        for name in ("rules", "rules_v2", "agent_raw", "final", "rules_any_flag", "final_any_flag", "naive_flag_all"):
             m = res.get(name)
             if m:
                 table.append({"model": name, **{k: m[k] for k in ("n", "precision", "recall", "flag_rate", "accuracy", "tp", "fp", "fn", "tn")}})

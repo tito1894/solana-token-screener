@@ -147,3 +147,25 @@ def test_outage_does_not_wipe_followed_tokens():
     t.blind_until = t0 + 2 * 3600
     t.prune(t0 + 2 * 3600 + 60)
     assert "a" in t.tokens
+
+
+def test_outcome_type_split():
+    from screener.pipeline import outcome_type
+    assert outcome_type(30_000, 0.0, 250) == "pulled"       # stale price, pool emptied
+    assert outcome_type(30_000, 9_000, -85) == "faded"
+    assert outcome_type(500, 0, -90) == "invalid"
+    assert outcome_type(3_000, 800, -40) == "dead"
+    assert outcome_type(None, None, 10) == "alive"
+
+
+def test_rules_v2_makes_unlocked_lp_critical_and_mutes_noisy_flags():
+    from screener import rules
+    views = {"market": {"found": True, "dex": "pumpswap", "liquidity_usd": 30_000, "market_cap_usd": 60_000,
+                        "pair_age_hours": 0.1},
+             "authorities": {"mint_authority_active": False}, "holders": {"top10_wallet_pct": 5, "top1_wallet_pct": 1},
+             "fresh_wallets": {}, "rugcheck": {"available": True, "lp_locked_pct": 0}, "deployer": {}}
+    assert rules.evaluate(views)["verdict"] == "no_major_red_flags"
+    assert rules.evaluate(views, version=2)["verdict"] == "avoid"
+    views["market"]["dex"] = "pumpfun"   # bonding curve: no LP to pull
+    v2 = rules.evaluate(views, version=2)
+    assert v2["verdict"] == "no_major_red_flags" and v2["risk_score"] == 0
