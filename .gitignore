@@ -6,3 +6,4 @@ data/*.db
 .pytest_cache/
 data/screenings.csv
 data/deep/
+data/report_*.md

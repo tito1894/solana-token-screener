@@ -1,6 +1,6 @@
-# Solana Token Screening Agent
+# Solana Token Screener
 
-An AI agent that screens newly launched Solana tokens for rug-pull and manipulation risk, and returns a structured, explainable verdict: **avoid**, **caution** or **no major red flags**.
+A screening tool for newly launched Solana tokens. It checks rug-pull and manipulation risk from on-chain and market data, and returns a structured, explainable verdict: **avoid**, **caution** or **no major red flags**. An optional Claude agent layer (tool calling, strict JSON verdicts, rule-based guardrails) is built and tested offline.
 
 The screener is built for retail traders, who see hundreds of new tokens a day and have no fast way to tell a bundled, dev-controlled launch from an ordinary one. It does not predict price. It never says a token is "safe".
 
@@ -12,7 +12,7 @@ The screener is built for retail traders, who see hundreds of new tokens a day a
 | **What it does** | Watches every pump.fun launch live, filters to the few with real traction (free), then runs staged on-chain checks within a hard daily API budget, and returns avoid / caution / no major red flags with reasons. |
 | **Stack** | Python, Solana RPC + Helius, DexScreener, GeckoTerminal, RugCheck, PumpPortal websocket, SQLite, Streamlit, pytest; Claude API agent with strict tool calling. |
 | **Evaluation** | Every verdict is stored with the data it was based on and labelled 6 hours later from fresh data. No retroactive screening, so no lookahead. |
-| **Main result so far** | v1 rules had **no edge** (n=162). Splitting the label showed one strong signal: an unlocked LP on a DEX pool. Rules v2 reach 80% precision / 73% recall on "liquidity pulled" vs a 38% base rate, **in-sample**. The out-of-sample test is below. |
+| **Main result so far** | v1 rules had **no edge** (n=162). Splitting the label showed one strong signal: an unlocked LP on a DEX pool. Rules v2 reach 80% precision / 73% recall on "liquidity pulled" vs a 38% base rate, **in-sample only**. The first out-of-sample run was too small (n=4) to confirm or reject it. |
 | **Cost** | Helius free tier. Each screening is metered and a daily cap is enforced in code. |
 
 **Status.** The pipeline, live watcher, staged checks, deep holder profiling, evaluation and dashboard all run. The published results are from the rule engine. The Claude agent loop is built and tested offline (mocked API, demo mode) but has not yet been run on a live sample, so no accuracy claims are made for it.
@@ -144,7 +144,15 @@ On 4 Dec: 59 pulled, 37 faded, 4 dead, 55 alive, 7 invalid.
 
 Rules v2 are frozen and are now scored only on screenings made after they were written. Because the v2 signal is about DEX pools, the test sample comes from `scan` (new DEX pools), run in rounds through the day, and is labelled 6 hours later with `python cli.py report --since 2026-12-06`.
 
-*Results: pending, to be added here once the sample is labelled.* If v2 holds up, precision should stay well above the base rate; if it drops to near the base rate, the 4 Dec result was overfitting and will be reported as such.
+**Preliminary result (6 Dec, n=4): inconclusive.** The collection run was cut short, so only 4 tokens were screened and labelled.
+
+| | n | Outcome at 6h | Verdicts |
+|---|---|---|---|
+| Out-of-sample, 6 Dec | 4 | all 4 **faded** (price down 94-99%, pool still had liquidity), none pulled | 0 avoid, 3 caution, 1 no major red flags |
+
+- **The v2 signal wasn't tested.** No pool was pulled, so there was nothing for the LP rule to catch. The 80%/73% figure above is still in-sample only.
+- **"Avoid" looks too soft.** All four tokens lost over 90%, and none got "avoid". Counting "caution" as a flag caught 3 of 4, but at a 100% base rate flagging everything does as well, so this shows no edge either.
+- **What a proper test needs:** a full day of `scan` rounds (a few hundred DEX pools), labelled at 6h, scored on "pulled" with `python cli.py report --since <date>`. Until then, rules v2 is a hypothesis backed by one day of data.
 
 **Known weak checks:** the fresh-wallet check almost never fires, and the deployer checks fire on most tokens. Both need fixing before they can carry weight.
 
