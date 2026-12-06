@@ -14,6 +14,7 @@
   python cli.py deep <mint>              profile top-10 holders: insider links, snipers, clusters, PnL
   python cli.py label --horizon 6        record outcomes for screenings older than 6h
   python cli.py evaluate --horizon 6     compare agent vs rules on labelled screenings
+  python cli.py report --since 2026-12-06   label + evaluate in one go, saved to data/report_<date>.md
 """
 import argparse
 import json
@@ -85,6 +86,47 @@ def run_scan(conn, args, already: set) -> None:
     print(f"Done. Agent cost: ${total:.4f}. Total screenings in database: {n_total}")
 
 
+def since_filter(rows, since: str | None):
+    if not since:
+        return rows
+    import datetime as _dt
+    cut = _dt.datetime.fromisoformat(since).replace(tzinfo=_dt.timezone.utc).timestamp()
+    return [r for r in rows if r["screened_at"] >= cut]
+
+
+def run_report(conn, horizon: float, since: str | None) -> int:
+    """One command for the out-of-sample test: label what's due, evaluate, save the text."""
+    rows = since_filter(db.pending_outcomes(conn, horizon), since)  # never label old screenings late
+    print(f"Labelling {len(rows)} screenings at {horizon:g}h...")
+    for row in rows:
+        out = pipeline.label_outcome(row)
+        if out is not None:
+            db.save_outcome(conn, row["id"], horizon, out["price"], out["liq"], out["ret"], out["rugged"])
+    lines = [f"# Screener report: {horizon:g}h horizon, screenings since {since or 'the start'} (UTC)",
+             f"Generated {time.strftime('%Y-%m-%d %H:%M')} local time.", ""]
+    found = False
+    n_all = len(since_filter(db.labelled(conn, horizon), since))
+    for lane in (None, "scan", "new", "revival"):
+        lrows = since_filter(db.labelled(conn, horizon, lane), since)
+        if not lrows or (lane and len(lrows) == n_all):
+            continue  # skip empty lanes, and a lane that is the whole sample (already shown as 'all')
+        found = True
+        lines += [f"## Lane: {lane or 'all'} (n={len(lrows)})", f"Outcome types: {evaluate.outcome_counts(lrows)}", ""]
+        for target in ("pulled", "rugged"):
+            lines += [f"### Target: {target}", "```", evaluate.format_report(evaluate.compare(lrows, target), horizon), "```", ""]
+    if not found:
+        print("No labelled screenings in that window yet. Screenings need to be at least "
+              f"{horizon:g}h old before they can be labelled.")
+        return 1
+    text = "\n".join(lines)
+    out = config.ROOT / "data" / f"report_{since or 'all'}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    print(text)
+    print(f"\nSaved to {out}")
+    return 0
+
+
 def run_demo(n: int, seed: int) -> int:
     import random
     from collections import Counter
@@ -140,6 +182,9 @@ def main(argv=None) -> int:
     ev.add_argument("--target", choices=["rugged", "pulled", "dead_any"], default="rugged",
                     help="pulled = liquidity removed (the rug the screener targets); rugged = the original label")
     ev.add_argument("--since", help="only screenings on/after this date, e.g. 2026-12-05 (for out-of-sample tests)")
+    rp = sub.add_parser("report", help="label due screenings, then evaluate (pulled + rugged, per lane) and save a report")
+    rp.add_argument("--horizon", type=float, default=6)
+    rp.add_argument("--since", help="only screenings on/after this date (UTC), e.g. 2026-12-06")
     wt = sub.add_parser("watch", help="live feed -> free gates -> staged screening (Ctrl+C to stop)")
     wt.add_argument("--lanes", default="new,revival", help="new, revival, or both (default)")
     wt.add_argument("--deep", choices=["auto", "off", "always"], default="auto",
@@ -298,12 +343,12 @@ def main(argv=None) -> int:
             ret = "n/a" if out["ret"] is None else f"{out['ret']:+.0f}%"
             print(f"  {row['symbol'] or row['mint'][:8]:<12} {'RUGGED' if out['rugged'] else 'alive':<7} return {ret}")
 
+    elif args.cmd == "report":
+        return run_report(conn, args.horizon, args.since)
+
     elif args.cmd == "evaluate":
-        rows = db.labelled(conn, args.horizon, args.lane)
+        rows = since_filter(db.labelled(conn, args.horizon, args.lane), args.since)
         if args.since:
-            import datetime as _dt
-            cut = _dt.datetime.fromisoformat(args.since).replace(tzinfo=_dt.timezone.utc).timestamp()
-            rows = [r for r in rows if r["screened_at"] >= cut]
             print(f"Screenings since {args.since} (UTC)")
         if rows:
             print(f"Outcome types: {evaluate.outcome_counts(rows)}")

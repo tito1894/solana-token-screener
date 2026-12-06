@@ -4,3 +4,5 @@ __pycache__/
 data/*.db
 .venv/
 .pytest_cache/
+data/screenings.csv
+data/deep/

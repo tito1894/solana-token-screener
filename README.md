@@ -4,6 +4,19 @@ An AI agent that screens newly launched Solana tokens for rug-pull and manipulat
 
 The screener is built for retail traders, who see hundreds of new tokens a day and have no fast way to tell a bundled, dev-controlled launch from an ordinary one. It does not predict price. It never says a token is "safe".
 
+## At a glance
+
+| | |
+|---|---|
+| **Problem** | Most new Solana tokens die within hours, and a large share are rugs (liquidity pulled by the creator). Traders need a fast, explainable first check. |
+| **What it does** | Watches every pump.fun launch live, filters to the few with real traction (free), then runs staged on-chain checks within a hard daily API budget, and returns avoid / caution / no major red flags with reasons. |
+| **Stack** | Python, Solana RPC + Helius, DexScreener, GeckoTerminal, RugCheck, PumpPortal websocket, SQLite, Streamlit, pytest; Claude API agent with strict tool calling. |
+| **Evaluation** | Every verdict is stored with the data it was based on and labelled 6 hours later from fresh data. No retroactive screening, so no lookahead. |
+| **Main result so far** | v1 rules had **no edge** (n=162). Splitting the label showed one strong signal: an unlocked LP on a DEX pool. Rules v2 reach 80% precision / 73% recall on "liquidity pulled" vs a 38% base rate, **in-sample**. The out-of-sample test is below. |
+| **Cost** | Helius free tier. Each screening is metered and a daily cap is enforced in code. |
+
+**Status.** The pipeline, live watcher, staged checks, deep holder profiling, evaluation and dashboard all run. The published results are from the rule engine. The Claude agent loop is built and tested offline (mocked API, demo mode) but has not yet been run on a live sample, so no accuracy claims are made for it.
+
 ## How it works
 
 ```
@@ -44,15 +57,15 @@ Pools, bonding curves and lockers are excluded from concentration figures by det
 `python cli.py watch` runs continuously:
 
 ```
-PumpPortal live feed (every pump.fun launch and trade, free)
-   │  follow each launch for 15 min; keep only those with traction
+PumpPortal live feed (every pump.fun launch, free)
+   │  traction checked on DexScreener in batches of 30 (free); quiet tokens are dropped
    ▼
 Stage 1 (free)   Lane A gate: new launches        Lane B gate: revivals / CTOs
-                 age 15 min-24 h, liq >= $10k,    age >= 7 days, last-hour volume >= 5x
-                 mcap $30k-3M, 1h vol >= $20k,    7-day hourly average, liq >= $10k,
+                 age 15 min-24 h, liq >= $5k,     age >= 7 days, last-hour volume >= 5x
+                 mcap $10k-3M, 1h vol >= $20k,    7-day hourly average, liq >= $10k,
                  >= 150 trades, buy share 30-85%  >= 50 traders; from GeckoTerminal's busiest
-                 (liq = SOL in the bonding curve  pools + our own watchlist of tokens seen
-                  for un-migrated tokens)
+                 (liq estimated from the bonding  pools + our own watchlist of tokens seen
+                  curve for un-migrated tokens)
    ▼
 Stage 2 (~20-40 credits)   authorities first, early exit if clearly 'avoid'; then holders,
                            fresh wallets, deployer, RugCheck. Lane B adds: did the dev leave,
@@ -63,6 +76,7 @@ Stage 3 (~1,100 credits)   deep holder profiling, only for stage-2 survivors and
 ```
 
 - **Credit meter and hard cap.** Every Helius call is metered before it's made and refused once the daily cap (`DAILY_CREDIT_CAP`, default 25,000) would be passed. `python cli.py credits` shows usage per day and the average cost per screened token, by lane.
+- **Why no trade feed.** PumpPortal's per-token trade stream needs a funded key, so trade counts and volume come from DexScreener instead, polled in batches of 30 tokens per request.
 - **Coverage.** The watcher logs launches seen, followed, gate-checked, passed, screened and deep-profiled every 5 minutes (`python cli.py coverage`), so missed tokens are measured rather than guessed.
 - **Deployer history.** Every launch on the feed is stored with its creator, so each screening shows how many earlier launches by the same wallet we've seen and how many died. This only covers launches since the watcher started.
 - **Lanes are evaluated separately.** `python cli.py evaluate --horizon 6 --lane new` or `--lane revival`.
@@ -126,6 +140,12 @@ On 4 Dec: 59 pulled, 37 faded, 4 dead, 55 alive, 7 invalid.
 
 **These v2 numbers are in-sample:** v2 was designed after looking at this data, so they're an upper bound. The real test is screenings from 5 Dec onwards, which v2 never saw: `python cli.py evaluate --target pulled --since 2026-12-05`. Bonding-curve tokens (pump.fun before migration) have no LP to pull, so v2 says nothing about them; dev and insider dumps there need trade-level data.
 
+### Out-of-sample test (from 6 Dec)
+
+Rules v2 are frozen and are now scored only on screenings made after they were written. Because the v2 signal is about DEX pools, the test sample comes from `scan` (new DEX pools), run in rounds through the day, and is labelled 6 hours later with `python cli.py report --since 2026-12-06`.
+
+*Results: pending, to be added here once the sample is labelled.* If v2 holds up, precision should stay well above the base rate; if it drops to near the base rate, the 4 Dec result was overfitting and will be reported as such.
+
 **Known weak checks:** the fresh-wallet check almost never fires, and the deployer checks fire on most tokens. Both need fixing before they can carry weight.
 
 **Not changed after seeing these results:** the rules are left as they were. Any recalibration will be tested on a new sample, so it isn't fitted to this one.
@@ -134,8 +154,8 @@ On 4 Dec: 59 pulled, 37 faded, 4 dead, 55 alive, 7 invalid.
 
 ```bash
 git clone <this repo> && cd solana-token-screener
-python -m venv .venv && .venv\Scripts\activate      # Windows (macOS/Linux: source .venv/bin/activate)
-pip install -r requirements.txt
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt   # Windows; macOS/Linux: .venv/bin/python -m pip ...
 copy .env.example .env                               # macOS/Linux: cp .env.example .env
 ```
 
@@ -153,6 +173,8 @@ This runs the whole pipeline on 40 **simulated** launches: organic tokens, bundl
 
 ## Usage
 
+On Windows, if PowerShell blocks venv activation, call `.venv\Scripts\python cli.py ...` instead of `python cli.py ...`.
+
 ```bash
 python cli.py screen <mint>             # agent + rules, prints the verdict
 python cli.py screen <mint> --no-agent  # rules only: free, works with no keys at all
@@ -168,6 +190,8 @@ python cli.py credits                   # credit usage and the cap
 python cli.py coverage                  # launches seen vs gated vs screened
 python cli.py label --horizon 6         # label screenings that are at least 6h old
 python cli.py evaluate --horizon 6      # agent vs rules vs baselines
+python cli.py evaluate --target pulled --since 2026-12-06   # out-of-sample, "liquidity pulled" label
+python cli.py report --since 2026-12-06 # label + evaluate (both labels, per lane), saved to data/
 streamlit run app.py                    # dashboard
 pytest                                  # offline tests (no keys needed)
 ```
@@ -179,6 +203,8 @@ pytest                                  # offline tests (no keys needed)
 - Only the top 20 token accounts are visible through standard RPC, so concentration is a lower bound.
 - The fresh-wallet check reads each wallet's last 100 transactions. Busy wallets are therefore never classed as fresh.
 - RugCheck's API is undocumented and can change. The code reads it defensively, and the agent is told to treat it as a second opinion.
+- Bonding-curve tokens (pump.fun before migration) have no LP, so the strongest v2 signal can't apply to them. Spotting dev or insider dumps there needs trade-level data.
+- Deployer history only covers launches seen since the watcher started.
 - Wash trading and coordinated funding between wallets (graph clustering) are not detected yet. That is the next step.
 
 Not financial advice.
