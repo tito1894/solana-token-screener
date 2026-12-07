@@ -12,7 +12,7 @@ The screener is built for retail traders, who see hundreds of new tokens a day a
 | **What it does** | Watches every pump.fun launch live, filters to the few with real traction (free), then runs staged on-chain checks within a hard daily API budget, and returns avoid / caution / no major red flags with reasons. |
 | **Stack** | Python, Solana RPC + Helius, DexScreener, GeckoTerminal, RugCheck, PumpPortal websocket, SQLite, Streamlit, pytest; Claude API agent with strict tool calling. |
 | **Evaluation** | Every verdict is stored with the data it was based on and labelled 6 hours later from fresh data. No retroactive screening, so no lookahead. |
-| **Main result so far** | v1 rules had **no edge** (n=162). Splitting the label showed one strong signal: an unlocked LP on a DEX pool. Rules v2 reach 80% precision / 73% recall on "liquidity pulled" vs a 38% base rate, **in-sample only**. The first out-of-sample run was too small (n=4) to confirm or reject it. |
+| **Main result so far** | v1 rules had **no edge** (n=162). Splitting the label showed one strong signal: an unlocked LP on a DEX pool. Rules v2 reached 80% precision / 73% recall on "liquidity pulled" (38% base rate) in-sample, and **85% / 72% out of sample** (n=120, a fresh overnight sample). |
 | **Cost** | Helius free tier. Each screening is metered and a daily cap is enforced in code. |
 
 **Status.** The pipeline, live watcher, staged checks, deep holder profiling, evaluation and dashboard all run. The published results are from the rule engine. The Claude agent loop is built and tested offline (mocked API, demo mode) but has not yet been run on a live sample, so no accuracy claims are made for it.
@@ -138,21 +138,25 @@ On 4 Dec: 59 pulled, 37 faded, 4 dead, 55 alive, 7 invalid.
 | Rules v1, "avoid" | 17% | 3% | 8% |
 | Rules v2, "avoid" | 80% | 73% | 35% |
 
-**These v2 numbers are in-sample:** v2 was designed after looking at this data, so they're an upper bound. The real test is screenings from 5 Dec onwards, which v2 never saw: `python cli.py evaluate --target pulled --since 2026-12-05`. Bonding-curve tokens (pump.fun before migration) have no LP to pull, so v2 says nothing about them; dev and insider dumps there need trade-level data.
+**These v2 numbers are in-sample:** v2 was designed after looking at this data, so they're an upper bound. The out-of-sample test is below. Bonding-curve tokens (pump.fun before migration) have no LP to pull, so v2 says nothing about them; dev and insider dumps there need trade-level data.
 
 ### Out-of-sample test (from 6 Dec)
 
 Rules v2 are frozen and are now scored only on screenings made after they were written. Because the v2 signal is about DEX pools, the test sample comes from `scan` (new DEX pools), run in rounds through the day, and is labelled 6 hours later with `python cli.py report --since 2026-12-06`.
 
-**Preliminary result (6 Dec, n=4): inconclusive.** The collection run was cut short, so only 4 tokens were screened and labelled.
+**Result (6-7 Dec, n=142 screened, 120 scorable): v2 held up out of sample.** 142 new pools were screened overnight from 23:48 to 06:15 CET, in 13 rounds, on pools with at least $5k liquidity. Rules v2 were frozen before any of this data existed. 22 tokens were invalid (liquidity under $1k at screening) and were dropped.
 
-| | n | Outcome at 6h | Verdicts |
-|---|---|---|---|
-| Out-of-sample, 6 Dec | 4 | all 4 **faded** (price down 94-99%, pool still had liquidity), none pulled | 0 avoid, 3 caution, 1 no major red flags |
+| Target: liquidity pulled | n | Base rate | Precision | Recall | Flag rate |
+|---|---|---|---|---|---|
+| In-sample, 4 Dec (v2 designed on this) | 155 | 38% | 80% | 73% | 35% |
+| **Out-of-sample, 6-7 Dec, all tokens** | 120 | 38% | **85%** (95% CI 70-93%) | **72%** (57-83%) | 32% |
+| Out-of-sample, DEX pools only | 89 | 52% | 92% | 72% | 40% |
+| Rules v1 on the same out-of-sample data | 120 | 38% | 19% | 17% | 35% |
 
-- **The v2 signal wasn't tested.** No pool was pulled, so there was nothing for the LP rule to catch. The 80%/73% figure above is still in-sample only.
-- **"Avoid" looks too soft.** All four tokens lost over 90%, and none got "avoid". Counting "caution" as a flag caught 3 of 4, but at a 100% base rate flagging everything does as well, so this shows no edge either.
-- **What a proper test needs:** a full day of `scan` rounds (a few hundred DEX pools), labelled at 6h, scored on "pulled" with `python cli.py report --since <date>`. Until then, rules v2 is a hypothesis backed by one day of data.
+- **The signal replicated.** Precision and recall on new data match the in-sample numbers, so the 4 Dec result wasn't just overfitting. v1 stays useless.
+- **What it means in plain terms:** a new DEX pool whose LP is not locked or burned was pulled within hours about 9 times out of 10. This is close to mechanical, since only an unlocked LP *can* be pulled. The value is that the check is cheap (one RugCheck call), and that in this market almost everyone who can pull does.
+- **What it misses:** 13 of 46 pulls (28%) were on pools RugCheck reported as locked, or had no RugCheck data. Bonding-curve tokens (31 here) can't be pulled at all, and v2 says nothing useful about them: 16 of the 31 faded.
+- **Caveats.** It's one night, and in a single market regime. Outcomes were checked in one pass, 6 to 12 hours after screening (median 9.5h) rather than at exactly 6h. The run used the public Solana RPC, so holder checks were often rate-limited, but the LP signal comes from RugCheck and isn't affected. The same person designed and tested the rule. A preliminary 4-token run on 6 Dec (all faded, none pulled) is superseded by this one.
 
 **Known weak checks:** the fresh-wallet check almost never fires, and the deployer checks fire on most tokens. Both need fixing before they can carry weight.
 
